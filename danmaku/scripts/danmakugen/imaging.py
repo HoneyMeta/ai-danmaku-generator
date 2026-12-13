@@ -1,0 +1,144 @@
+"""Pillow helpers: perceptual hash, contact sheets, CJK font lookup."""
+
+from __future__ import annotations
+
+import os
+import sys
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+FONT_CANDIDATES = {
+    "win32": [
+        "C:/Windows/Fonts/msyhbd.ttc", "C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/simhei.ttf",
+        "C:/Windows/Fonts/Deng.ttf", "C:/Windows/Fonts/simsun.ttc",
+    ],
+    "darwin": [
+        "/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc",
+        "/System/Library/Fonts/Hiragino Sans GB.ttc", "/Library/Fonts/Arial Unicode.ttf",
+    ],
+    "linux": [
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
+    ],
+}
+
+
+@lru_cache(maxsize=None)
+def find_cjk_font(explicit: str | None = None) -> str | None:
+    if explicit and Path(explicit).exists():
+        return explicit
+    env = os.environ.get("DANMAKU_FONT")
+    if env and Path(env).exists():
+        return env
+    key = "win32" if sys.platform == "win32" else "darwin" if sys.platform == "darwin" else "linux"
+    for p in FONT_CANDIDATES[key]:
+        if Path(p).exists():
+            return p
+    # last resort: scan common dirs
+    for d in ("/usr/share/fonts", "/usr/local/share/fonts", str(Path.home() / ".fonts")):
+        if Path(d).exists():
+            for f in Path(d).rglob("*"):
+                n = f.name.lower()
+                if f.suffix.lower() in (".ttc", ".otf", ".ttf") and any(k in n for k in ("cjk", "wqy", "hei", "noto sans sc", "sourcehan")):
+                    return str(f)
+    return None
+
+
+REGULAR_CANDIDATES = {
+    "win32": ["C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/Deng.ttf", "C:/Windows/Fonts/simsun.ttc"],
+    "darwin": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"],
+    "linux": ["/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+              "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"],
+}
+
+
+@lru_cache(maxsize=None)
+def find_regular_font(explicit: str | None = None) -> str | None:
+    """Regular weight for body text (reading pages); falls back to the danmaku font."""
+    if explicit and Path(explicit).exists():
+        return explicit
+    if os.environ.get("DANMAKU_FONT"):
+        return find_cjk_font(None)
+    key = "win32" if sys.platform == "win32" else "darwin" if sys.platform == "darwin" else "linux"
+    for p in REGULAR_CANDIDATES[key]:
+        if Path(p).exists():
+            return p
+    return find_cjk_font(None)
+
+
+@lru_cache(maxsize=64)
+def load_font(size: int, path: str | None = None, regular: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    fp = find_regular_font(path) if regular else find_cjk_font(path)
+    if fp:
+        try:
+            return ImageFont.truetype(fp, size=size)
+        except OSError:
+            pass
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:  # very old Pillow
+        return ImageFont.load_default()
+
+
+def dhash(path: str | Path, size: int = 8) -> int:
+    with Image.open(path) as im:
+        g = im.convert("L").resize((size + 1, size), Image.Resampling.BILINEAR)
+        px = g.tobytes()
+    bits = 0
+    for row in range(size):
+        for col in range(size):
+            left = px[row * (size + 1) + col]
+            right = px[row * (size + 1) + col + 1]
+            bits = (bits << 1) | (1 if left > right else 0)
+    return bits
+
+
+def hamming(a: int, b: int) -> int:
+    return bin(a ^ b).count("1")
+
+
+def build_sheet(cells: list[tuple[Path, str]], out: str | Path, cols: int = 3, cell_width: int = 512, label_h: int = 34) -> Path:
+    """Grid of frames with a label strip ("#12  03:24") under each cell."""
+    if not cells:
+        raise ValueError("no cells")
+    with Image.open(cells[0][0]) as first:
+        ratio = first.height / first.width
+    cell_h = int(round(cell_width * ratio))
+    rows = (len(cells) + cols - 1) // cols
+    gap = 6
+    W = cols * cell_width + (cols + 1) * gap
+    H = rows * (cell_h + label_h) + (rows + 1) * gap
+    sheet = Image.new("RGB", (W, H), (24, 24, 28))
+    draw = ImageDraw.Draw(sheet)
+    font = load_font(22)
+    for i, (path, label) in enumerate(cells):
+        r, c = divmod(i, cols)
+        x = gap + c * (cell_width + gap)
+        y = gap + r * (cell_h + label_h + gap)
+        with Image.open(path) as im:
+            im = im.convert("RGB").resize((cell_width, cell_h), Image.Resampling.LANCZOS)
+            sheet.paste(im, (x, y))
+        draw.rectangle([x, y + cell_h, x + cell_width, y + cell_h + label_h], fill=(0, 0, 0))
+        draw.text((x + 10, y + cell_h + 5), label, fill=(255, 214, 10), font=font)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out, quality=86)
+    return out
+
+
+def fit_image(src: str | Path, out: str | Path, max_w: int = 1200, max_h: int = 2400) -> tuple[Path, int, int]:
+    with Image.open(src) as im:
+        im = im.convert("RGB")
+        im.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+        out = Path(out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        im.save(out, quality=88)
+        return out, im.width, im.height
+
+
+def hex_color(color: int) -> tuple[int, int, int]:
+    return ((color >> 16) & 255, (color >> 8) & 255, color & 255)

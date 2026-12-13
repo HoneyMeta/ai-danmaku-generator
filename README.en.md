@@ -1,0 +1,279 @@
+<div align="center">
+
+<img src="docs/images/banner.gif" alt="AI Danmaku Generator: believable bullet comments for videos, novels and comics" width="100%" />
+
+<h1>AI Danmaku Generator · AI 弹幕生成器</h1>
+
+<h3>One sentence, and your video, novel or comic gets a screen full of believable danmaku</h3>
+
+<p>
+  <a href="#preview">Preview</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#use-it-from-code">Library</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#disclaimer">Disclaimer</a>
+</p>
+
+<p>
+  <a href="https://github.com/HoneyMeta/ai-danmaku-generator/stargazers"><img src="https://img.shields.io/github/stars/HoneyMeta/ai-danmaku-generator?style=flat-square&logo=github&color=yellow" alt="Stars" /></a>
+  <a href="https://github.com/HoneyMeta/ai-danmaku-generator/releases"><img src="https://img.shields.io/github/v/release/HoneyMeta/ai-danmaku-generator?style=flat-square&color=blue" alt="Release" /></a>
+  <a href="https://github.com/HoneyMeta/ai-danmaku-generator/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HoneyMeta/ai-danmaku-generator/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+" />
+  <img src="https://img.shields.io/badge/Agent%20Skill-Claude%20Code%20%7C%20Codex%20%7C%20OpenCode-FB7299?style=flat-square" alt="Agent Skill" />
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/HoneyMeta/ai-danmaku-generator?style=flat-square" alt="License" /></a>
+</p>
+
+<p>
+  <a href="README.md"><img src="https://img.shields.io/badge/简体中文-d9d9d9?style=flat-square" alt="简体中文" /></a>
+  <a href="README.en.md"><img src="https://img.shields.io/badge/English-155EEF?style=flat-square" alt="English" /></a>
+</p>
+
+</div>
+
+**AI Danmaku Generator (AI 弹幕生成器)** is an open-source tool that uses LLMs to generate danmaku (弹幕, bullet comments): the scrolling comments that fly across videos on Bilibili and similar sites. It also writes paragraph comments (段评) for novels and on-page comments for comics.
+
+Give it a video, a novel or a comic. It works out the plot and finds the big moments. Then it simulates a crowd of very different viewers, each with a believable nickname and today's memes:
+
+- the passer-by who laughs at everything
+- the sharp-tongued roaster
+- the shipper who ships everyone
+- the "class rep" who explains the plot
+- the echo who repeats every famous line
+
+The crowd floods the screen at the big moments, goes quiet in the slow parts, and posts "前方高能" (*incoming!*) just before things blow up.
+
+There are two ways to use it:
+
+- **As an Agent Skill.** One sentence in Claude Code, Codex or OpenCode, no API key needed.
+- **As a Python library.** Bring a key for any LLM and you are three lines away from using it in your product.
+
+Outputs:
+
+- JSONL
+- Bilibili XML
+- ASS subtitles
+- JSON for web players
+- screenshots with the comments drawn in
+- an HTML report
+
+<p align="center">
+  <img src="docs/images/video-wall.jpg" alt="Big Buck Bunny with generated danmaku" width="100%" />
+</p>
+
+---
+
+## A lively comment screen for every work
+
+Good danmaku can make a dull film fun, and a chapter's comment section can be more entertaining than the chapter itself. Small video sites, novel apps and comic platforms often have the content but not the crowd. A new reader's first impression is an empty screen.
+
+**One sentence to your AI assistant: videos, novels and comics**
+
+Say "generate danmaku for F:\video\demo.mp4" in Claude Code or Codex. The assistant then:
+
+1. installs the dependencies
+2. samples frames and reads the subtitles
+3. writes the comments
+4. builds the report
+
+Novels get paragraph comments and comics get per-page comments. Long works are split into small packs, and an interrupted run picks up where it stopped.
+
+**Believable: viewers have personas, nicknames feel real, memes are current**
+
+- **Personas.** 18 viewer personas, each with its own voice and typical comment length.
+- **Nicknames.** Built from word pools and real naming habits, such as 「芝士焗番薯」, 「bili_47706270938」, 「凉宫春日厨」.
+- **Memes.**
+  - The built-in library has close to 400 evergreen memes.
+  - Before each run, the tool collects the latest memes per community: anime, games, film, sports and others.
+  - Fresh memes expire on their own.
+
+**Pacing is decided by code**
+
+The planner follows the story's intensity curve to decide three things: when the screen floods, who speaks, and what kind of comment they post. So:
+
+- density spikes right after a big moment
+- famous lines get echoed by dozens of viewers
+- rewatchers warn "incoming!" before the twist
+- someone shouts "前排" (*front row!*) at the start, and "完结撒花" (*the end, throw confetti*) at the end
+- moods follow the story: tears arrive with the touching moment, not before it, and nobody laughs right after a sad one
+
+The LLM (or your AI assistant) only writes each viewer's single line.
+
+**Ready to use**
+
+- **XML** drops straight into players such as DanDanPlay and PotPlayer.
+- **ASS** works in any player, and ffmpeg can burn it into the video.
+- **ArtPlayer and DPlayer** JSON plugs into web players.
+- **Screenshots and report:** the second or two after each big moment, with the screen at its fullest, become screenshots, and the HTML report has a live preview, a density chart and a segment-by-segment table.
+
+## What makes it different?
+
+### 1. The LLM does not improvise the whole thing
+
+Ask an LLM to "write 100 danmaku for this video" and you get a neat retelling of the plot, spread evenly over the timeline, which is obviously fake. Research such as LOLGORITHM finds the same: direct prompting mostly produces "stylized summaries". We split the work into stages:
+
+1. **Understand.** Frames are combined into contact sheets and sent with the subtitles. The model records each segment's plot, mood and big moments.
+2. **Plan.** Code decides the density curve, the floods, the echoes and the warnings.
+3. **Write.** Only then does the model write each comment, one by one: this viewer, this second, this intent, about this many characters.
+
+### 2. Comments are written by "viewers", not by an AI
+
+Each comment to write comes with a concrete persona, intent, length and context. Some also come with a suggested meme (skipped when it doesn't fit the moment) or a comment to reply to.
+
+A quality pass then rejects the "AI voice": bookish wording, describing the picture, retelling the plot, going over length. Rejected lines are sent back for a rewrite.
+
+Low-information comments are generated by rules: laughter, echoes, "front row" check-ins. That saves tokens and looks more real.
+
+### 3. Three layers of memes, and fresh ones expire
+
+- **Evergreen** memes that work in any year, shipped in the library.
+- **Current** memes, collected per community before each run, with heat and an expiry date.
+- **In-work** memes: character nicknames and echoed lines, taken from the understanding step.
+
+Fresh memes are capped (12% by default). A screen full of brand-new memes reads like an ad campaign.
+
+### 4. No key needed, or one line of code
+
+In an AI assistant, the assistant does the viewing, understanding and writing itself, so no API key is needed. For batch jobs or your own product, use the Python library or the CLI. Supported backends:
+
+- Claude, through the official SDK
+- any OpenAI-compatible API, including DeepSeek, Qwen, Doubao, GLM, Gemini, Kimi, OpenRouter, SiliconFlow and Ollama
+
+---
+
+## Preview
+
+The screenshots below come from two sources:
+
+- the open movie [Big Buck Bunny](https://peach.blender.org/) (© Blender Foundation, CC BY 3.0)
+- the sample novel bundled with the project
+
+| | |
+|---|---|
+| ![Video: the big moment](docs/images/shot-1.jpg) | ![Video: revenge begins](docs/images/shot-2.jpg) |
+| **Floods at big moments**: density spikes right after a beat | **Different personas**: roasts, memes, trivia and echoes on one screen |
+| ![Novel paragraph comments](docs/images/novel.jpg) | ![HTML report](docs/images/report.png) |
+| **Novel paragraph comments**, with likes, top comments first | **HTML report**: live preview, density chart, per-segment table |
+
+---
+
+## Install
+
+In Claude Code, Codex, OpenCode or a similar assistant, send:
+
+```text
+Install https://github.com/HoneyMeta/ai-danmaku-generator
+```
+
+Or use the skills CLI:
+
+```bash
+npx skills add HoneyMeta/ai-danmaku-generator
+```
+
+Or copy the `danmaku/` folder into your assistant's skills directory:
+
+| Assistant | Skills directory |
+|---|---|
+| Claude Code | `~/.claude/skills/` |
+| Codex | `~/.agents/skills/` |
+| OpenCode | `~/.config/opencode/skills/` |
+
+The only dependencies are Pillow and imageio-ffmpeg, which bundles ffmpeg. The assistant checks and installs them on the first run.
+
+## Quick start
+
+### In your AI assistant (no key)
+
+```text
+Use the danmaku skill to generate danmaku for F:\video\demo.mp4
+```
+
+```text
+Use danmaku to add paragraph comments to D:\novel\vol1.txt, make it lively
+```
+
+When it finishes, the assistant tells you the comment count and the output folder, and shows you the screenshot wall. Everything ends up in `<name>.danmaku/out/`, next to the input.
+
+### One-shot CLI (needs an LLM key)
+
+```bash
+pip install git+https://github.com/HoneyMeta/ai-danmaku-generator
+danmaku run F:/video/demo.mp4 --provider qwen --api-key sk-xxx --density dense
+```
+
+### Use it from code
+
+```python
+from danmakugen import generate, LLMConfig
+
+result = generate(
+    "F:/video/demo.mp4",
+    llm=LLMConfig(provider="qwen", api_key="sk-xxx"),   # or provider="claude" (reads ANTHROPIC_API_KEY)
+    density="dense",
+)
+print(len(result.danmaku), result.files["html"])
+```
+
+<details>
+<summary><b>Supported providers</b></summary>
+
+| `provider` | Default model | Vision | Key variable |
+|---|---|---|---|
+| `claude` | `claude-opus-5-5` (official `anthropic` SDK) | ✓ | `ANTHROPIC_API_KEY` or `ant auth login` |
+| `qwen` | `qwen-plus` / `qwen-vl-max` | ✓ | `DASHSCOPE_API_KEY` |
+| `doubao` | `doubao-seed-1-6-251015` | ✓ | `ARK_API_KEY` |
+| `glm` | `glm-4-flash` / `glm-4v-flash` | ✓ | `ZHIPUAI_API_KEY` |
+| `gemini` | `gemini-2.5-flash` | ✓ | `GEMINI_API_KEY` |
+| `deepseek` | `deepseek-chat` | ✗ (subtitled video and novels only) | `DEEPSEEK_API_KEY` |
+| `kimi` / `openai` / `openrouter` / `siliconflow` / `ollama` | set `--model` | depends | their own keys |
+| `custom` | any OpenAI-compatible API: `--base-url` + `--model` | depends | `DANMAKU_LLM_API_KEY` |
+
+With Claude, server-side refusal fallbacks are on by default: a declined request is continued on a fallback model.
+
+</details>
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[video / novel / comic] --> B[prepare<br/>frames · contact sheets<br/>subtitles · paragraphs · pages]
+    B --> C[understand<br/>segments · moods · beats<br/>nicknames]
+    C --> D[memes<br/>per community · with TTL]
+    D --> E[plan<br/>density curve · floods · warnings<br/>persona · nickname · intent · length]
+    E --> F[write<br/>one line per viewer]
+    F --> G[assemble<br/>QC · dedupe · rewrite]
+    G --> H[export<br/>XML · ASS · JSON<br/>screenshots · HTML report]
+```
+
+Two steps are done by a model: **understand** and **write**. In agent mode your AI assistant does them; in library mode the LLM you configure does. Both read the same instructions, so the results match. Every other step is deterministic code.
+
+---
+
+## Disclaimer
+
+- **Everything about the viewers is invented.** All comments, nicknames, levels and user IDs are made up by the program and do not belong to real users. Any resemblance to real accounts is coincidental.
+- **About the meme library.** Entries are collected from public internet slang. The explanations were written by this project. Each meme belongs to its original creators.
+- **Your input material.** Make sure you have the rights to the videos, novels and comics you feed in.
+- **How you use the output is your decision.** You are responsible for following the rules of the platforms you use and your local laws. This project is a tool and is not responsible for how its output is used.
+
+## Roadmap and contributing
+
+- **Roadmap**:
+  - a JavaScript / TypeScript version
+  - a live-stream mode
+  - more community meme packs
+  - platform styles: Bilibili, AcFun, niconico, novel apps
+  - danmaku in other languages
+- **Contributing**: issues and PRs are welcome. We especially welcome:
+  - meme entries (see the fields in `danmaku/scripts/danmakugen/data/memes_evergreen.jsonl`)
+  - nickname word pools and personas
+  - improvements to the writing guide `danmaku/references/danmaku_style.md`
+
+## License
+
+[MIT](LICENSE) © 2026 HoneyMeta and ai-danmaku-generator contributors
+
+Demo footage: Big Buck Bunny © 2008 Blender Foundation | [peach.blender.org](https://peach.blender.org/), used under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

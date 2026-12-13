@@ -1,0 +1,180 @@
+"""Step 6 – export: danmaku.jsonl → player formats, screenshots and the HTML report."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+from ..imaging import find_cjk_font
+from ..util import DanmakuError, read_json, read_jsonl, write_json
+from . import ass as ass_mod
+from . import bili_xml, html_report, shots as shots_mod, web
+
+ALL_FORMATS = ("xml", "ass", "artplayer", "dplayer", "json", "shots", "wall", "gif", "html")
+DEFAULT_FORMATS = ("xml", "ass", "artplayer", "shots", "wall", "html")
+
+
+def default_formats(kind: str) -> list[str]:
+    return list(DEFAULT_FORMATS) if kind == "video" else ["json", "shots", "wall", "html"]
+
+
+def parse_formats(value: str | list[str] | None, kind: str) -> list[str]:
+    """`xml,html` = exactly these; `+gif` / `+gif,-ass` = the defaults plus / minus some; `all` = everything."""
+    if not value:
+        items: list[str] = []
+    elif isinstance(value, str):
+        items = [f.strip().lower() for f in value.split(",") if f.strip()]
+    else:
+        items = [str(f).strip().lower() for f in value]
+    if not items:
+        fmts = default_formats(kind)
+    elif all(f[:1] in "+-" for f in items):
+        fmts = default_formats(kind)
+        for f in items:
+            name = f[1:]
+            if f[0] == "+" and name not in fmts:
+                fmts.append(name)
+            elif f[0] == "-" and name in fmts:
+                fmts.remove(name)
+    else:
+        fmts = [f.lstrip("+") for f in items if not f.startswith("-")]
+    if "all" in fmts:
+        fmts = list(ALL_FORMATS)
+    bad = [f for f in fmts if f not in ALL_FORMATS]
+    if bad:
+        raise DanmakuError(f"未知导出格式：{', '.join(bad)}（可选 {', '.join(ALL_FORMATS)}, all）")
+    if kind != "video":
+        fmts = [f for f in fmts if f not in ("ass", "gif")]
+    return fmts
+
+
+def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir: str | Path | None = None,
+           shots: int | None = None, font: str | None = None, gif_seconds: float = 6.0, ass_font: str = "Microsoft YaHei",
+           ass_scale: float = 1.0, ass_area: float = 1.0, shot_times: list[float] | None = None,
+           gif_start: float | None = None) -> dict:
+    work = Path(work)
+    manifest = read_json(work / "manifest.json")
+    scenes = read_json(work / "scenes.json")
+    if not (work / "danmaku.jsonl").exists():
+        raise DanmakuError("还没有 danmaku.jsonl，先运行 assemble")
+    records = read_jsonl(work / "danmaku.jsonl")
+    if not records:
+        raise DanmakuError("danmaku.jsonl 是空的")
+    kind = manifest["kind"]
+    fmts = parse_formats(formats, kind)
+    out = Path(out_dir) if out_dir else work / "out"
+    out.mkdir(parents=True, exist_ok=True)
+    font_path = font if font and Path(font).exists() else None  # None → pick bold/regular system fonts per use
+    seed = int(read_json(work / "plan.json").get("seed", 0)) if (work / "plan.json").exists() else 0
+    stem = _safe_stem(manifest.get("title") or "danmaku")
+    files: dict[str, str] = {}
+    warnings: list[str] = []
+    if font and not font_path:
+        warnings.append(f"字体文件不存在：{font}，改用系统字体")
+    if find_cjk_font(font_path) is None and any(f in fmts for f in ("shots", "wall", "gif")):
+        warnings.append("没找到中文字体，截图里的中文可能显示为方框；可用 --font 或环境变量 DANMAKU_FONT 指定")
+
+    shutil.copyfile(work / "danmaku.jsonl", out / "danmaku.jsonl")
+    files["jsonl"] = str(out / "danmaku.jsonl")
+    if "xml" in fmts:
+        files["xml"] = str(bili_xml.write_bili_xml(records, out / f"{stem}.xml", seed=seed))
+    if "ass" in fmts:
+        W, H = int(manifest.get("width") or 1920), int(manifest.get("height") or 1080)
+        p, n = ass_mod.write_ass(records, out / f"{stem}.danmaku.ass", width=W, height=H, font=ass_font, font_scale=ass_scale, area=ass_area)
+        files["ass"] = str(p)
+        if n < len(records):
+            warnings.append(f"ASS 里有 {len(records) - n} 条因为屏幕放不下被丢弃")
+    if "artplayer" in fmts:
+        files["artplayer"] = str(web.write_artplayer(records, out / "artplayer.json"))
+    if "dplayer" in fmts:
+        files["dplayer"] = str(web.write_dplayer(records, out / "dplayer.json"))
+    if "json" in fmts:
+        files["json"] = str(web.write_plain(records, out / "danmaku.json"))
+
+    shot_list: list[dict] = []
+    wall_path = gif_path = None
+    if "shots" in fmts or "wall" in fmts:
+        shot_dir = out / "shots"
+        if shot_dir.exists():
+            for old in shot_dir.glob("shot-*.jpg"):
+                old.unlink()
+        try:
+            if kind == "video":
+                shot_list = shots_mod.video_shots(manifest["source"], records, manifest["duration"], shot_dir,
+                                                  k=shots or 9, width=min(1280, int(manifest.get("width") or 1280)),
+                                                  font_path=font_path, seed=seed, tmp_dir=work / "tmp" / "shots",
+                                                  beats=shots_mod.all_beats(scenes), times=shot_times)
+            elif kind == "comic":
+                shot_list = shots_mod.comic_shots(work, manifest["pages"], records, shot_dir, k=shots or 6, font_path=font_path)
+            else:
+                tdoc = read_json(work / "text.json")
+                shot_list = shots_mod.text_shots(tdoc["paragraphs"], tdoc["chapters"], records, shot_dir, k=shots or 3, font_path=font_path, seed=seed)
+            write_json(shot_dir / "shots.json", shot_list)
+            files["shots"] = str(shot_dir)
+        except Exception as e:  # screenshots are a bonus, never fatal
+            warnings.append(f"截图失败：{e}")
+    if "wall" in fmts and shot_list:
+        cols = 3 if kind != "text" else 3
+        wp = shots_mod.wall([out / "shots" / s["file"] for s in shot_list], out / "wall.jpg", cols=cols,
+                            cell_w=640 if kind != "text" else 420, title=f"{manifest.get('title')} · {len(records)} 条弹幕", font_path=font_path)
+        if wp:
+            wall_path = "wall.jpg"
+            files["wall"] = str(wp)
+    if "gif" in fmts and kind == "video":
+        try:
+            if gif_start is not None:
+                start = min(max(0.0, float(gif_start)), max(0.0, manifest["duration"] - gif_seconds))
+            else:
+                start = shots_mod.best_gif_start(records, manifest["duration"], gif_seconds, beats=shots_mod.all_beats(scenes))
+            gp = shots_mod.video_gif(manifest["source"], records, out / "preview.gif", start=start, seconds=gif_seconds,
+                                     font_path=font_path, tmp_dir=work / "tmp" / "gif")
+            gif_path = "preview.gif"
+            files["gif"] = str(gp)
+        except Exception as e:
+            warnings.append(f"GIF 失败：{e}")
+    if "html" in fmts:
+        stats = None
+        if (work / "qc.json").exists():
+            stats = read_json(work / "qc.json").get("stats")
+        report_path = _write_html(work, out, manifest, scenes, records, shot_list, wall_path, gif_path, stats)
+        files["html"] = str(report_path)
+    tmp = work / "tmp"
+    if tmp.exists():
+        shutil.rmtree(tmp, ignore_errors=True)
+    result = {"outDir": str(out), "count": len(records), "files": files, "warnings": warnings}
+    write_json(out / "export.json", result)
+    return result
+
+
+def _write_html(work: Path, out: Path, manifest: dict, scenes: dict, records: list[dict], shot_list, wall_path, gif_path, stats) -> Path:
+    """The report lives in out/; frames and comic pages are referenced relative to it."""
+    m = dict(manifest)
+    if m["kind"] == "video":
+        m["frames"] = [dict(f, file=_relpath(work / f["file"], out)) for f in manifest["frames"]]
+    elif m["kind"] == "comic":
+        m["pages"] = [dict(p, file=_relpath(work / p["file"], out)) for p in manifest["pages"]]
+    report = out / "report.html"
+    html_report.write_report(work, m, scenes, records, report, shots=shot_list,
+                             wall=wall_path, gif=gif_path, stats=_report_stats(stats))
+    return report
+
+
+def _report_stats(stats: dict | None) -> dict | None:
+    if not stats:
+        return None
+    return {"users": stats.get("users"), "avgLen": stats.get("avgLen"), "memes": stats.get("memes")}
+
+
+def _relpath(target: Path, base: Path) -> str:
+    import os
+    try:
+        return Path(os.path.relpath(target, base)).as_posix()
+    except ValueError:
+        return target.resolve().as_uri()
+
+
+def _safe_stem(title: str) -> str:
+    bad = '<>:"/\\|?*\n\r\t'
+    s = "".join("_" if c in bad else c for c in str(title)).strip(" .")
+    return s[:60] or "danmaku"
