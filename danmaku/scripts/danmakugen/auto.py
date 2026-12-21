@@ -64,8 +64,12 @@ def generate(
     prepare_options: dict | None = None,
     export_options: dict | None = None,
     on_progress: Progress | None = None,
+    existing: list[str | Path] | str | Path | None = None,
 ) -> GenerateResult:
-    """Generate danmaku for a video, novel (.txt/.md) or comic (folder/.cbz)."""
+    """Generate danmaku for a video, novel (.txt/.md) or comic (folder/.cbz).
+
+    `existing`: real danmaku files the work already has (gap-fill); pass
+    `export_options={"emit": "merged"}` to export them together with the new ones."""
     say = on_progress or _noop
     model = llm if isinstance(llm, LLM) else create(llm)
     warnings: list[str] = []
@@ -116,7 +120,8 @@ def generate(
 
     # 4. plan
     say("plan", {"density": density})
-    pl = planner.plan(work, density=density, seed=seed, llm_share=llm_share, fresh_ratio=fresh_ratio, pack_size=pack_size, persona_mix=persona_mix)
+    pl = planner.plan(work, density=density, seed=seed, llm_share=llm_share, fresh_ratio=fresh_ratio, pack_size=pack_size, persona_mix=persona_mix,
+                      existing=existing)
 
     # 5. fill + assemble (+ rewrite)
     packs = read_json(work / "plan.json")["packs"]
@@ -142,7 +147,11 @@ def generate(
 
     # 6. export
     say("export", {})
-    ex = export_mod(work, formats, **(export_options or {}))
+    if result["total"] == 0 and (export_options or {}).get("emit", "new") == "new":
+        warnings.append("已有的真实弹幕已经达到目标密度，没有新弹幕可导出；要导出真实弹幕用 export_options={'emit': 'merged'}")
+        ex = {"files": {}, "warnings": []}
+    else:
+        ex = export_mod(work, formats, **(export_options or {}))
     warnings += ex["warnings"]
     records = read_jsonl(work / "danmaku.jsonl")
     stats = dict(result["stats"], planned=pl["slots"], rejected=result["rejected"], ruleFallback=result["ruleFallback"])

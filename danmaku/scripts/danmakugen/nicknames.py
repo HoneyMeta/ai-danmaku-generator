@@ -7,6 +7,7 @@ import random
 import zlib
 from functools import lru_cache
 
+from .existing import GENERATED_HASH_PREFIX
 from .util import data_path
 
 _FALLBACK = {
@@ -102,7 +103,8 @@ def make_audience_member(rng: random.Random, taken: set[str]) -> dict:
     return {
         "name": name,
         "uid": uid,
-        "mid_hash": f"{zlib.crc32(str(uid).encode()) & 0xFFFFFFFF:08x}",
+        # Bilibili-style user hash, but with a fixed non-hex prefix: generated comments stay recognisable
+        "mid_hash": GENERATED_HASH_PREFIX + f"{zlib.crc32(str(uid).encode()) & 0xFFFFFFFF:08x}"[-6:],
         "level": level,
         "vip": rng.random() < (0.12 + 0.05 * level),
     }

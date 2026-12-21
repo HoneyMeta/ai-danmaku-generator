@@ -112,7 +112,17 @@ def cmd_memes(a) -> dict:
 def cmd_plan(a) -> dict:
     from .planner import plan
     share = 0.0 if a.rules_only else a.llm_share
-    return plan(a.work, density=_density(a.density), seed=a.seed, llm_share=share, fresh_ratio=a.fresh_ratio, pack_size=a.pack_size)
+    style = None
+    if a.style_from:
+        from .stats import style_from
+        style = style_from(a.style_from)
+    return plan(a.work, density=_density(a.density), seed=a.seed, llm_share=share, fresh_ratio=a.fresh_ratio, pack_size=a.pack_size,
+                existing=a.existing or None, style=style)
+
+
+def cmd_check(a) -> dict:
+    from .stats import check
+    return check(a.work, reference=a.reference, which=a.set, input_file=a.input)
 
 
 def cmd_assemble(a) -> dict:
@@ -126,7 +136,7 @@ def cmd_export(a) -> dict:
     shot_times = [parse_time(x) for x in a.shot_times.split(",") if x.strip()] if a.shot_times else None
     gif_start = parse_time(a.gif_start) if a.gif_start else None
     return export(a.work, a.formats, out_dir=a.out, shots=a.shots, font=a.font, gif_seconds=a.gif_seconds,
-                  shot_times=shot_times, gif_start=gif_start)
+                  shot_times=shot_times, gif_start=gif_start, emit=a.emit)
 
 
 def cmd_status(a) -> dict:
@@ -143,6 +153,8 @@ def cmd_status(a) -> dict:
                 "exported": (work / "out" / "export.json").exists()}
     if st["plan"]:
         pl = read_json(work / "plan.json")
+        if pl.get("existing"):
+            st["existing"] = pl["existing"].get("kept")
         fills = [p for p in pl["packs"] if (work / p["out"]).exists()]
         st["fillPacks"] = len(pl["packs"])
         st["fillWritten"] = len(fills)
@@ -176,7 +188,7 @@ def cmd_run(a) -> dict:
     res = generate(a.input, llm=cfg, work_dir=a.out, density=_density(a.density), formats=a.formats, seed=a.seed, title=a.title,
                    subs=a.subs, asr=a.asr, refresh_memes=(False if a.no_memes else (True if a.refresh_memes else "auto")),
                    hot_url=a.hot_url, fresh_memes=a.memes_file, fresh_ratio=a.fresh_ratio, reuse=not a.fresh_run,
-                   on_progress=_progress)
+                   existing=a.existing or None, export_options={"emit": a.emit}, on_progress=_progress)
     return res.to_dict()
 
 
@@ -238,6 +250,10 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--pack-size", type=int, default=40, help="每个填写包多少条（默认 40）")
     pl.add_argument("--llm-share", type=float, default=1.0, help="0=全部规则生成，1=默认，2=尽量都交给模型/助手写")
     pl.add_argument("--rules-only", action="store_true", help="不写任何内容弹幕，只用规则（最快，质量一般）")
+    pl.add_argument("--existing", action="append", metavar="FILE",
+                    help="补弹幕：作品已有的真实弹幕（B 站 XML / 本工具的 JSONL / ArtPlayer、DPlayer 的 JSON），可以给多次。"
+                         "真实弹幕算进密度，只补和目标曲线的差额")
+    pl.add_argument("--style-from", metavar="FILE", help="从一份真实弹幕里量出长度、彩色、顶部/底部、小字号的比例，按它来规划")
     pl.set_defaults(fn=cmd_plan)
 
     asm = sub.add_parser("assemble", help="合并、质检，输出 danmaku.jsonl")
@@ -257,7 +273,16 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--font", help="截图用的字体文件（默认自动找系统中文字体，也可设环境变量 DANMAKU_FONT）")
     ex.add_argument("--gif-seconds", type=float, default=6.0, help="GIF 预览时长，秒（默认 6）")
     ex.add_argument("--gif-start", help="GIF 起点，如 03:58（不给就自动挑最热闹的一段）")
+    ex.add_argument("--emit", choices=["new", "merged"], default="new",
+                    help="new = 只导出新弹幕（默认）；merged = plan --existing 的真实弹幕加新弹幕，默认放在 out/merged/")
     ex.set_defaults(fn=cmd_export)
+
+    ck = sub.add_parser("check", help="对照真实弹幕或计划，逐项比较密度、长度、颜色、位置、重复率")
+    ck.add_argument("work")
+    ck.add_argument("--reference", metavar="FILE", help="参考用的真实弹幕（B 站 XML / JSONL / ArtPlayer、DPlayer 的 JSON）；不给就和计划比")
+    ck.add_argument("--set", choices=["new", "merged"], default="new", help="new = 检查新弹幕（默认）；merged = 检查真实弹幕加新弹幕")
+    ck.add_argument("--input", metavar="FILE", help="改为检查这个弹幕文件（比如导出的 XML）")
+    ck.set_defaults(fn=cmd_check)
 
     stt = sub.add_parser("status", help="看工作目录进行到哪一步")
     stt.add_argument("work")
@@ -286,6 +311,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--hot-url", help="热榜接口地址（如自建 DailyHotApi），用来提炼新梗")
     r.add_argument("--memes-file", help="自己准备的热梗 JSONL")
     r.add_argument("--fresh-run", action="store_true", help="不复用已有的理解结果")
+    r.add_argument("--existing", action="append", metavar="FILE", help="补弹幕：作品已有的真实弹幕文件，可以给多次（同 plan --existing）")
+    r.add_argument("--emit", choices=["new", "merged"], default="new", help="同 export --emit")
     r.set_defaults(fn=cmd_run)
     return p
 

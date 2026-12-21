@@ -32,9 +32,24 @@
 | `color` | 十进制 RGB |
 | `user` | 虚构的网友：网名、uid、B 站风格的 8 位 hash、等级、是否大会员 |
 | `persona` / `intent` | 人设和意图，取值见 `references/danmaku_style.md` |
-| `source` | `llm` 由模型/助手写；`rule` 由规则生成（笑声、打卡、复读等）；`rule-fallback` 模型写的没过质检，换成了规则 |
+| `source` | `llm` 由模型/助手写；`rule` 由规则生成（笑声、打卡、复读等）；`rule-fallback` 模型写的没过质检，换成了规则；`existing` 是补弹幕时作品原有的真实弹幕（只出现在 `--emit merged` 的输出里）。不是 `existing` 的都是生成的 |
 | `seg` | 所属片段，对应 `scenes.json` |
 | `likes` | 只有小说有，是段评的点赞数 |
+| `reply_to` | 被回复的弹幕编号。`d` 开头是生成的弹幕，`e` 开头是真实弹幕（见工作目录的 `existing.jsonl`） |
+
+生成网友的 `user.mid_hash` 一律以 `aidm` 开头（B 站 XML 里 `p` 属性的第 7 项也是它）。真实的 B 站用户 hash 是十六进制，不会这样开头，站点可以据此找出并移除生成的弹幕。
+
+## 补弹幕：合并导出
+
+`plan --existing` 读入的真实弹幕整理后存在工作目录的 `existing.jsonl`，按时间编号 `e00001`、`e00002`……
+
+`export --emit merged` 把真实弹幕和新弹幕合在一起导出，默认目录 `out/merged/`：
+
+- `danmaku.jsonl`：真实弹幕的 `source` 是 `existing`，来自 B 站 XML 的还带着原来的 `p`。
+- B 站 XML：真实弹幕的 `p` 属性原样写回，`chatid` 沿用原文件。
+- ASS、截图、GIF：先给真实弹幕排轨道，新弹幕只占剩下的位置。
+
+`--emit new`（默认）只有新弹幕，没有任何真实弹幕。
 
 ## 压进视频
 

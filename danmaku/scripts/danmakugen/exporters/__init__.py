@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from ..imaging import find_cjk_font
-from ..util import DanmakuError, read_json, read_jsonl, write_json
+from ..util import DanmakuError, read_json, read_jsonl, write_json, write_jsonl
 from . import ass as ass_mod
 from . import bili_xml, html_report, shots as shots_mod, web
 
@@ -52,21 +52,33 @@ def parse_formats(value: str | list[str] | None, kind: str) -> list[str]:
 def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir: str | Path | None = None,
            shots: int | None = None, font: str | None = None, gif_seconds: float = 6.0, ass_font: str = "Microsoft YaHei",
            ass_scale: float = 1.0, ass_area: float = 1.0, shot_times: list[float] | None = None,
-           gif_start: float | None = None) -> dict:
+           gif_start: float | None = None, emit: str = "new") -> dict:
+    """`emit`: "new" = only the generated comments; "merged" = the real comments
+    given to `plan --existing` plus the generated ones (written to out/merged/ by default)."""
     work = Path(work)
     manifest = read_json(work / "manifest.json")
     scenes = read_json(work / "scenes.json")
+    if emit not in ("new", "merged"):
+        raise DanmakuError(f"未知的 --emit：{emit}（new = 只导出新弹幕，merged = 真实弹幕加新弹幕）")
     if not (work / "danmaku.jsonl").exists():
         raise DanmakuError("还没有 danmaku.jsonl，先运行 assemble")
     records = read_jsonl(work / "danmaku.jsonl")
+    plan_data = read_json(work / "plan.json") if (work / "plan.json").exists() else {}
+    real = read_jsonl(work / "existing.jsonl") if plan_data.get("existing") and (work / "existing.jsonl").exists() else []
+    if emit == "merged":
+        if not plan_data.get("existing"):
+            raise DanmakuError("这个工作目录的 plan 没有用 --existing，没有可合并的真实弹幕；去掉 --emit merged，或用 plan --existing 重新规划")
+        records = sorted(real + records, key=lambda r: (float(r["t"]), r["id"]))
     if not records:
+        if real:
+            raise DanmakuError("没有新弹幕（真实弹幕已经达到目标密度）。要导出真实弹幕，用 --emit merged")
         raise DanmakuError("danmaku.jsonl 是空的")
     kind = manifest["kind"]
     fmts = parse_formats(formats, kind)
-    out = Path(out_dir) if out_dir else work / "out"
+    out = Path(out_dir) if out_dir else (work / "out" / "merged" if emit == "merged" else work / "out")
     out.mkdir(parents=True, exist_ok=True)
     font_path = font if font and Path(font).exists() else None  # None → pick bold/regular system fonts per use
-    seed = int(read_json(work / "plan.json").get("seed", 0)) if (work / "plan.json").exists() else 0
+    seed = int(plan_data.get("seed", 0))
     stem = _safe_stem(manifest.get("title") or "danmaku")
     files: dict[str, str] = {}
     warnings: list[str] = []
@@ -75,10 +87,16 @@ def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir:
     if find_cjk_font(font_path) is None and any(f in fmts for f in ("shots", "wall", "gif")):
         warnings.append("没找到中文字体，截图里的中文可能显示为方框；可用 --font 或环境变量 DANMAKU_FONT 指定")
 
-    shutil.copyfile(work / "danmaku.jsonl", out / "danmaku.jsonl")
+    if emit == "merged":
+        write_jsonl(out / "danmaku.jsonl", records)
+    else:
+        shutil.copyfile(work / "danmaku.jsonl", out / "danmaku.jsonl")
     files["jsonl"] = str(out / "danmaku.jsonl")
     if "xml" in fmts:
-        files["xml"] = str(bili_xml.write_bili_xml(records, out / f"{stem}.xml", seed=seed))
+        ex_info = plan_data.get("existing") or {}
+        sent = [int(r["sent"]) for r in real if isinstance(r.get("sent"), (int, float))]
+        files["xml"] = str(bili_xml.write_bili_xml(records, out / f"{stem}.xml", seed=seed, chatid=ex_info.get("chatid", 0),
+                                                   now=max(sent) if sent else None))
     if "ass" in fmts:
         W, H = int(manifest.get("width") or 1920), int(manifest.get("height") or 1080)
         p, n = ass_mod.write_ass(records, out / f"{stem}.danmaku.ass", width=W, height=H, font=ass_font, font_scale=ass_scale, area=ass_area)
@@ -135,14 +153,18 @@ def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir:
             warnings.append(f"GIF 失败：{e}")
     if "html" in fmts:
         stats = None
-        if (work / "qc.json").exists():
+        if emit == "new" and (work / "qc.json").exists():  # qc stats describe the generated comments only
             stats = read_json(work / "qc.json").get("stats")
         report_path = _write_html(work, out, manifest, scenes, records, shot_list, wall_path, gif_path, stats)
         files["html"] = str(report_path)
     tmp = work / "tmp"
     if tmp.exists():
         shutil.rmtree(tmp, ignore_errors=True)
-    result = {"outDir": str(out), "count": len(records), "files": files, "warnings": warnings}
+    result = {"outDir": str(out), "count": len(records), "files": files, "warnings": warnings, "emit": emit}
+    if real:
+        n_real = sum(1 for r in records if r.get("source") == "existing")
+        result["existing"] = n_real
+        result["new"] = len(records) - n_real
     write_json(out / "export.json", result)
     return result
 

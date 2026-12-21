@@ -5,6 +5,7 @@ animated GIF preview of a video clip."""
 from __future__ import annotations
 
 import random
+import zlib
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -341,14 +342,16 @@ def text_shots(paragraphs: list[dict], chapters: list[dict], records: list[dict]
         for r in comments:
             if cy > Hmax - 140:
                 break
-            u = r["user"]
-            col = palette[u["uid"] % len(palette)]
+            u = dict(r.get("user") or {})
+            u["name"] = str(u.get("name") or u.get("mid_hash") or "网友")
+            col = palette[int(u.get("uid") or zlib.crc32(u["name"].encode())) % len(palette)]
             d.ellipse([60, cy, 124, cy + 64], fill=col)
             d.text((80, cy + 12), u["name"][:1], font=name_font, fill=(255, 255, 255))
             d.text((144, cy), u["name"], font=small, fill=(130, 130, 135))
             nx = 144 + d.textlength(u["name"], font=small) + 12
             d.rounded_rectangle([nx, cy + 4, nx + 62, cy + 34], radius=6, fill=(255, 236, 214))
-            d.text((nx + 8, cy + 4), f"Lv{u['level']}", font=tiny, fill=(220, 120, 40))
+            lv = u.get("level")
+            d.text((nx + 8, cy + 4), f"Lv{3 if lv is None else lv}", font=tiny, fill=(220, 120, 40))
             lines = _wrap(d, r["text"], body_font, W - 144 - 60)
             ty = cy + 44
             for ln in lines[:3]:

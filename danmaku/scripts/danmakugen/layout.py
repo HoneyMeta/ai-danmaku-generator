@@ -8,7 +8,9 @@ Top (mode 5) and bottom (mode 4) comments stay `fixed_dur` seconds."""
 
 from __future__ import annotations
 
+import bisect
 from dataclasses import dataclass
+from typing import Callable
 
 from .util import text_width
 
@@ -43,48 +45,85 @@ def _crosses(ts: float, w: float, v: float, W: float, a: float, b: float, t0: fl
     return enter < t1 and leave > t0
 
 
+def _real_first(record: dict) -> bool:
+    return record.get("source") == "existing"
+
+
 def layout(records: list[dict], W: float, H: float, font_px: float, *, scroll_dur: float = 8.0, fixed_dur: float = 4.0,
            area: float = 1.0, line_ratio: float = 1.22, gap_px: float = 18.0, overlap: str = "allow",
-           time_key: str = "t") -> list[Placed]:
+           time_key: str = "t", first: Callable[[dict], bool] | None = _real_first) -> list[Placed]:
+    """Place every comment in a lane. Records for which `first(record)` is true
+    (by default real comments from a gap-fill) are placed before all others,
+    so generated comments only take the room real ones leave free and never
+    push a real comment off screen."""
     line_h = font_px * line_ratio
     n_lanes = max(1, int((H * area) // line_h))
     n_fixed = max(1, int((H * 0.5) // line_h))
-    scroll_last: list[tuple[float, float, float] | None] = [None] * n_lanes  # (start, width, speed)
-    scroll_hist: list[list[tuple[float, float, float]]] = [[] for _ in range(n_lanes)]
-    fixed_active: list[tuple[float, float, float, float, float]] = []  # (y, t0, t1, x0, x1)
-    top_until = [-1e9] * n_fixed
-    bottom_until = [-1e9] * n_fixed
+    scroll: list[list[tuple[float, float, float]]] = [[] for _ in range(n_lanes)]  # per lane, by start: (start, width, speed)
+    scroll_starts: list[list[float]] = [[] for _ in range(n_lanes)]
+    fixed_lanes = {5: [[] for _ in range(n_fixed)], 4: [[] for _ in range(n_fixed)]}  # per lane: sorted starts (each lasts fixed_dur)
+    fixed_all: list[tuple[float, float, float, float, float]] = []  # by start: (t0, t1, y, x0, x1)
+    fixed_starts: list[float] = []
     out: list[Placed] = []
-    order = sorted(range(len(records)), key=lambda i: (records[i][time_key], i))
 
     def scroll_lanes_at(y: float) -> list[int]:
         return [k for k in range(n_lanes) if abs(k * line_h - y) < line_h * 0.9]
 
-    def fixed_blocks(k: int, t: float, w: float, v: float) -> bool:
+    def scroll_between(k: int, lo: float, hi: float) -> list[tuple[float, float, float]]:
+        st = scroll_starts[k]
+        return scroll[k][bisect.bisect_right(st, lo):bisect.bisect_left(st, hi)]
+
+    def follow_at(a: tuple[float, float, float], v: float) -> float:
+        """Earliest start for a comment with speed v behind scroll comment a in the same lane:
+        a has fully entered (plus a gap), and the follower can't catch it before it leaves."""
+        s0, w0, v0 = a
+        return max(s0 + (w0 + gap_px) / v0, s0 + scroll_dur - W / v)
+
+    def lane_wait(k: int, t: float, w: float, v: float) -> float:
+        """t if lane k takes the comment now, else when it could (inf: a later comment is in the way).
+
+        A lane's comments never catch each other, and "B can follow A" is
+        transitive, so the nearest neighbour on each side is all that needs checking."""
+        st = scroll_starts[k]
+        j = bisect.bisect_right(st, t)
+        ready = follow_at(scroll[k][j - 1], v) if j else t
+        if j < len(st) and st[j] < follow_at((t, w, v), scroll[k][j][2]):
+            return float("inf")
+        return max(ready, t)
+
+    def fixed_near(t: float) -> list[tuple[float, float, float, float, float]]:
+        a = bisect.bisect_right(fixed_starts, t - fixed_dur)
+        b = bisect.bisect_left(fixed_starts, t + scroll_dur)
+        return fixed_all[a:b]
+
+    def fixed_blocks(near: list, k: int, t: float, w: float, v: float) -> bool:
         y = k * line_h
-        return any(abs(fy - y) < line_h * 0.9 and _crosses(t, w, v, W, x0, x1, f0, f1) for fy, f0, f1, x0, x1 in fixed_active)
+        return any(abs(fy - y) < line_h * 0.9 and _crosses(t, w, v, W, x0, x1, f0, f1) for f0, f1, fy, x0, x1 in near)
 
     def scroll_hits(y: float, t: float, x0: float, x1: float) -> int:
-        return sum(1 for k in scroll_lanes_at(y) for s0, w0, v0 in scroll_hist[k] if _crosses(s0, w0, v0, W, x0, x1, t, t + fixed_dur))
+        return sum(1 for k in scroll_lanes_at(y) for s0, w0, v0 in scroll_between(k, t - scroll_dur, t + fixed_dur)
+                   if _crosses(s0, w0, v0, W, x0, x1, t, t + fixed_dur))
 
-    for i in order:
+    def place(i: int) -> None:
         r = records[i]
         t = float(r[time_key])
         size_scale = (r.get("size", 25) or 25) / 25.0
         fpx = font_px * size_scale
         w = text_width(r["text"]) * fpx + 4
         mode = int(r.get("mode", 1))
-        fixed_active = [f for f in fixed_active if f[2] > t]
-        for k in range(n_lanes):
-            scroll_hist[k] = [s for s in scroll_hist[k] if s[0] + scroll_dur > t]
         if mode in (4, 5):
-            lanes = top_until if mode == 5 else bottom_until
+            lanes = fixed_lanes[mode]
             x0, x1 = (W - w) / 2, (W + w) / 2
 
             def lane_y(k: int) -> float:
                 return k * line_h if mode == 5 else H - (k + 1) * line_h
 
-            free = [k for k, until in enumerate(lanes) if until <= t]
+            def busy_until(k: int) -> float:
+                st = lanes[k]
+                hit = st[bisect.bisect_right(st, t - fixed_dur):bisect.bisect_left(st, t + fixed_dur)]
+                return hit[-1] + fixed_dur if hit else -1e9
+
+            free = [k for k in range(n_fixed) if busy_until(k) <= -1e8]
             # the free fixed lane that the fewest scrolling comments will cross (ideally none)
             chosen = min(free, key=lambda k: (scroll_hits(lane_y(k), t, x0, x1), k)) if free else None
             if chosen is not None and overlap == "drop" and scroll_hits(lane_y(chosen), t, x0, x1):
@@ -92,27 +131,23 @@ def layout(records: list[dict], W: float, H: float, font_px: float, *, scroll_du
             ov = chosen is None
             if ov:
                 if overlap == "drop":
-                    continue
-                chosen = min(range(len(lanes)), key=lambda k: lanes[k])
-            lanes[chosen] = t + fixed_dur
+                    return
+                chosen = min(range(n_fixed), key=busy_until)
+            bisect.insort(lanes[chosen], t)
             y = lane_y(chosen)
-            fixed_active.append((y, t, t + fixed_dur, x0, x1))
+            j = bisect.bisect_right(fixed_starts, t)
+            fixed_starts.insert(j, t)
+            fixed_all.insert(j, (t, t + fixed_dur, y, x0, x1))
             out.append(Placed(i, t, t + fixed_dur, chosen, mode, w, y, fpx, ov))
-            continue
+            return
         v = (W + w) / scroll_dur
         chosen = None
-        best_k, best_wait = 0, 1e18
+        best_k, best_wait = 0, float("inf")
+        near = fixed_near(t) if fixed_all else []
         for k in range(n_lanes):
-            if fixed_active and fixed_blocks(k, t, w, v):
+            if near and fixed_blocks(near, k, t, w, v):
                 continue
-            last = scroll_last[k]
-            if last is None:
-                chosen = k
-                break
-            s0, w0, v0 = last
-            enter_ok = s0 + (w0 + gap_px) / v0
-            catch_ok = s0 + scroll_dur - W / v
-            ready = max(enter_ok, catch_ok)
+            ready = lane_wait(k, t, w, v)
             if ready <= t:
                 chosen = k
                 break
@@ -121,12 +156,22 @@ def layout(records: list[dict], W: float, H: float, font_px: float, *, scroll_du
         ov = chosen is None
         if ov:
             if overlap == "drop":
-                continue
+                return
             chosen = best_k
-        scroll_last[chosen] = (t, w, v)
-        scroll_hist[chosen].append((t, w, v))
+        j = bisect.bisect_right(scroll_starts[chosen], t)
+        scroll_starts[chosen].insert(j, t)
+        scroll[chosen].insert(j, (t, w, v))
         out.append(Placed(i, t, t + scroll_dur, chosen, 1, w, chosen * line_h, fpx, ov))
-    out.sort(key=lambda p: p.start)
+
+    order = sorted(range(len(records)), key=lambda i: (records[i][time_key], i))
+    if first is not None:
+        front = [i for i in order if first(records[i])]
+        if front:
+            taken = set(front)
+            order = front + [i for i in order if i not in taken]
+    for i in order:
+        place(i)
+    out.sort(key=lambda p: (p.start, p.idx))
     return out
 
 

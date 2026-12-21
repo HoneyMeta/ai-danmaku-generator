@@ -99,6 +99,10 @@ The planner follows the story's intensity curve to decide three things: when the
 
 The LLM (or your AI assistant) only writes each viewer's single line.
 
+**Already has some comments? Fill only the gap**
+
+Give it the danmaku a video already has (Bilibili XML, ArtPlayer or DPlayer JSON, or this tool's JSONL). Real comments count toward the density, and new ones fill the gap to the story curve section by section: a big moment real viewers left quiet gets its flood, a stretch they already filled gets nothing, and if there are already enough comments it plans none and tells you so. Some new comments reply to real ones, and long lines never copy a real comment next to them. Export only the new comments, or merge them with the real ones, which are kept exactly as they were.
+
 **Ready to use**
 
 - **XML** drops straight into players such as DanDanPlay and PotPlayer.
@@ -195,6 +199,28 @@ Use danmaku to add paragraph comments to D:\novel\vol1.txt, make it lively
 
 When it finishes, the assistant tells you the comment count and the output folder, and shows you the screenshot wall. Everything ends up in `<name>.danmaku/out/`, next to the input.
 
+### Fill the gaps in existing danmaku
+
+```text
+Use danmaku to fill in danmaku for F:\video\demo.mp4; the existing comments are in F:\video\demo.xml; export the merged XML
+```
+
+Step by step, add `--existing` to `plan` and choose `--emit` on export (inside the skill folder, `danmaku` is `python scripts/danmaku.py`):
+
+```bash
+danmaku plan "<work dir>" --density dense --existing demo.xml
+danmaku export "<work dir>" --emit merged        # real + new comments, in out/merged/
+danmaku check "<work dir>" --reference demo.xml  # compare with the real comments, metric by metric
+```
+
+- `--existing` can be given more than once. It reads Bilibili XML (a BOM is fine; advanced mode 7/8 comments are skipped), this tool's JSONL, and ArtPlayer / DPlayer JSON. ASS is not accepted.
+- The target still comes from `--density`. Real comments count as already occupied, and each section only gets `target − existing`. Real comments with a negative time or past the end are dropped; a heap of comments at 0 s counts as very little, so it can't eat the opening.
+- `--emit new` (default) exports only the new comments. `--emit merged` exports everything: real comments keep their XML `p` attribute verbatim, and the ASS layout gives them lanes first.
+- `check` gives no overall score. It lists each metric side by side: density vs story intensity, length distribution, colour / top / bottom shares, repeat rate. Without `--reference` it compares with the plan; `--set merged` checks the merged set.
+- `plan --style-from real.xml` measures lengths and colour, top / bottom and small-font shares from real danmaku and plans with them.
+
+The one-shot mode takes the same options: `danmaku run demo.mp4 --provider qwen --api-key sk-xxx --existing demo.xml --emit merged`.
+
 ### One-shot CLI (needs an LLM key)
 
 ```bash
@@ -258,6 +284,7 @@ Two steps are done by a model: **understand** and **write**. In agent mode your 
 - **About the meme library.** Entries are collected from public internet slang. The explanations were written by this project. Each meme belongs to its original creators.
 - **Your input material.** Make sure you have the rights to the videos, novels and comics you feed in.
 - **How you use the output is your decision.** You are responsible for following the rules of the platforms you use and your local laws. This project is a tool and is not responsible for how its output is used.
+- **Generated comments are marked in merged output.** In JSONL, real comments have `source: "existing"` and every other line is generated; in Bilibili XML, every generated comment's user hash starts with `aidm`, so site owners can find and remove them.
 
 ## Roadmap and contributing
 
@@ -265,7 +292,6 @@ Two steps are done by a model: **understand** and **write**. In agent mode your 
   - a JavaScript / TypeScript version
   - a live-stream mode
   - more community meme packs
-  - platform styles: Bilibili, AcFun, niconico, novel apps
   - danmaku in other languages
 - **Contributing**: issues and PRs are welcome. We especially welcome:
   - meme entries (see the fields in `danmaku/scripts/danmakugen/data/memes_evergreen.jsonl`)

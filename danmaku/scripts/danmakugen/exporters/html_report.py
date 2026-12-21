@@ -21,6 +21,22 @@ def _rel(target: str | Path, base: Path) -> str:
         return target.resolve().as_uri()
 
 
+def _row(r: dict) -> dict:
+    u = r.get("user") or {}
+    real = r.get("source") == "existing"
+    pid = r.get("persona")
+    try:
+        persona = personas.get(pid)["name"] if pid else ("真实弹幕" if real else "-")
+    except KeyError:
+        persona = str(pid)
+    intent = r.get("intent") or ""
+    return {"id": r["id"], "t": r["t"], "text": r["text"], "mode": r.get("mode", 1), "size": r.get("size", 25),
+            "color": f"#{int(r.get('color', 0xFFFFFF)) & 0xFFFFFF:06X}", "user": u.get("name") or u.get("mid_hash") or "",
+            "lv": u.get("level"), "vip": u.get("vip", False), "persona": persona, "intent": intent,
+            "intentLabel": personas.INTENT_LABELS.get(intent, intent or ("真实弹幕" if real else "-")), "src": r.get("source", ""),
+            "meme": r.get("meme"), "likes": r.get("likes", 0), "seg": r.get("seg")}
+
+
 def write_report(work: Path, manifest: dict, scenes: dict, records: list[dict], out: Path, shots: list[dict] | None = None,
                  wall: str | None = None, gif: str | None = None, stats: dict | None = None) -> Path:
     kind, unit = manifest["kind"], manifest["unit"]
@@ -28,11 +44,7 @@ def write_report(work: Path, manifest: dict, scenes: dict, records: list[dict], 
     segs = scenes.get("segments", [])
     data = {
         "kind": kind, "unit": unit, "title": meta.get("title") or manifest.get("title"),
-        "danmaku": [{"id": r["id"], "t": r["t"], "text": r["text"], "mode": r.get("mode", 1), "size": r.get("size", 25),
-                     "color": f"#{int(r.get('color', 0xFFFFFF)) & 0xFFFFFF:06X}", "user": r["user"]["name"], "lv": r["user"]["level"],
-                     "vip": r["user"].get("vip", False), "persona": personas.get(r["persona"])["name"], "intent": r["intent"],
-                     "intentLabel": personas.INTENT_LABELS.get(r["intent"], r["intent"]), "src": r.get("source", ""),
-                     "meme": r.get("meme"), "likes": r.get("likes", 0), "seg": r.get("seg")} for r in records],
+        "danmaku": [_row(r) for r in records],
         "segments": [{"id": s["id"], "start": s["start"], "end": s["end"], "summary": s["summary"], "mood": s["mood"],
                       "beats": s["beats"], "characters": s.get("characters", [])} for s in segs],
         "span": manifest["span"],
@@ -52,7 +64,7 @@ def write_report(work: Path, manifest: dict, scenes: dict, records: list[dict], 
     st = stats or {}
     cards = [
         ("弹幕", len(records)),
-        ("发言网友", st.get("users", len({r["user"]["uid"] for r in records}))),
+        ("发言网友", st["users"] if "users" in st else len({(r.get("user") or {}).get("uid") for r in records})),
         ("平均字数", st.get("avgLen", "-")),
         ("用梗", st.get("memes", sum(1 for r in records if r.get("meme")))),
     ]
@@ -228,7 +240,7 @@ if (DATA.kind === 'video'){
   body.addEventListener('click', e => { const b = e.target.closest('.badge'); if (!b) return; const box = $('#cm' + b.dataset.p);
     if (box.innerHTML){ box.innerHTML = ''; return; }
     const list = (by[b.dataset.p] || []).slice().sort((a, b) => b.likes - a.likes);
-    box.innerHTML = '<div class="cmts">' + list.map(d => '<div class="cmt"><span class="n">' + esc(d.user) + '<span class="lv">Lv' + d.lv + '</span></span><span class="lk">赞 ' + (d.likes || '') + '</span><div>' + esc(d.text) + '</div></div>').join('') + '</div>'; });
+    box.innerHTML = '<div class="cmts">' + list.map(d => '<div class="cmt"><span class="n">' + esc(d.user) + (d.lv == null ? '' : '<span class="lv">Lv' + d.lv + '</span>') + '</span><span class="lk">赞 ' + (d.likes || '') + '</span><div>' + esc(d.text) + '</div></div>').join('') + '</div>'; });
 }
 
 /* ---------- shots ---------- */
@@ -269,7 +281,7 @@ function renderTimeline(){
   for (const s of DATA.segments){ const list = bySeg[s.id] || []; if ((q || fi || fp) && !list.length) continue;
     h += '<div class="seg"><div class="seg-h"><b>' + fmt(s.start) + ' – ' + fmt(s.end) + '</b><span class="tag mood">' + esc(s.mood) + '</span><span class="tag">' + list.length + ' 条</span><span>' + esc(s.summary) + '</span></div>';
     if (DATA.frames){ const fr = DATA.frames.filter(f => f.t >= s.start && f.t <= s.end); if (fr.length) h += '<div class="thumbs">' + fr.map(f => '<img loading="lazy" title="' + fmt(f.t) + '" src="' + esc(f.file) + '">').join('') + '</div>'; }
-    if (list.length) h += '<table><tr><th>位置</th><th>网友</th><th>人设 / 意图</th><th>弹幕</th></tr>' + list.map(d => '<tr><td class="t">' + fmt(d.t) + '</td><td class="u">' + esc(d.user) + '<span class="lv">Lv' + d.lv + '</span></td><td class="src">' + esc(d.persona) + ' · ' + esc(d.intentLabel) + (d.src ? ' · ' + esc(d.src) : '') + '</td><td><span style="color:' + (d.color === '#FFFFFF' ? 'inherit' : d.color) + '">' + esc(d.text) + '</span>' + (d.meme ? ' <span class="memetag">#' + esc(d.meme) + '</span>' : '') + '</td></tr>').join('') + '</table>';
+    if (list.length) h += '<table><tr><th>位置</th><th>网友</th><th>人设 / 意图</th><th>弹幕</th></tr>' + list.map(d => '<tr><td class="t">' + fmt(d.t) + '</td><td class="u">' + esc(d.user) + (d.lv == null ? '' : '<span class="lv">Lv' + d.lv + '</span>') + '</td><td class="src">' + esc(d.persona) + ' · ' + esc(d.intentLabel) + (d.src ? ' · ' + esc(d.src) : '') + '</td><td><span style="color:' + (d.color === '#FFFFFF' ? 'inherit' : d.color) + '">' + esc(d.text) + '</span>' + (d.meme ? ' <span class="memetag">#' + esc(d.meme) + '</span>' : '') + '</td></tr>').join('') + '</table>';
     h += '</div>'; }
   $('#timeline').innerHTML = h || '<div class="src">没有匹配的弹幕</div>';
 }

@@ -42,6 +42,8 @@ def check(text: str, slot: dict, seg_summary: str = "") -> str | None:
         limit = max(limit, 46)
     if len(t) > limit:
         return f"太长（{len(t)} 字，约定约 {hint} 字）"
+    if "XX" in t:  # a meme slot template (一种很新的XX) copied as is
+        return "梗里的 XX 没换成具体的东西"
     for w in AI_TELLS:
         if w in t:
             return f"像 AI 回复（{w}）"
