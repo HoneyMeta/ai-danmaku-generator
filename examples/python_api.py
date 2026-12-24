@@ -20,8 +20,8 @@ def main() -> None:
 
     # Pick a provider; the key can also come from its usual environment variable
     # (DASHSCOPE_API_KEY, DEEPSEEK_API_KEY, ANTHROPIC_API_KEY, ...).
-    llm = LLMConfig(provider="qwen")            # vision-capable: videos, novels, comics
-    # llm = LLMConfig(provider="deepseek")      # text only: novels and subtitled videos
+    llm = LLMConfig(provider="qwen")            # videos, novels, comics
+    # llm = LLMConfig(provider="kimi", model="...", vision_model="...")  # no default model: name one yourself
     # llm = LLMConfig(provider="claude")        # pip install anthropic
     # llm = LLMConfig(provider="custom", base_url="http://localhost:8000/v1", model="my-model", api_key="x")
 

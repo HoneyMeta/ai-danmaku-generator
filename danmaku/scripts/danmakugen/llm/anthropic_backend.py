@@ -12,8 +12,10 @@ from pathlib import Path
 from .base import LLM, LLMConfig, LLMError
 
 # Models that accept the server-side `fallbacks` parameter.
-FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
+FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5",
+                   "claude-sonnet-5-6", "claude-sonnet-5-5"}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+_NO_LOGIN = "Claude 认证失败：设置 ANTHROPIC_API_KEY，或运行 `ant auth login`"
 
 
 def _media_type(path: Path) -> str:
@@ -35,6 +37,12 @@ class AnthropicLLM(LLM):
         if config.base_url:
             kwargs["base_url"] = config.base_url
         self.client = anthropic.Anthropic(**kwargs)
+
+    def list_models(self) -> list[str]:
+        try:
+            return [m.id for m in self.client.models.list(limit=100)]
+        except self._anthropic.APIError:
+            return []
 
     def complete(self, system: str, text: str, images: list[Path] | None = None, *, json_mode: bool = False) -> str:
         a = self._anthropic
@@ -59,10 +67,18 @@ class AnthropicLLM(LLM):
         try:
             with self.client.beta.messages.stream(**params) as stream:
                 msg = stream.get_final_message()
+        except TypeError as e:
+            if "keyword argument" in str(e):  # SDKs before 0.120 do not know the `fallbacks` option
+                raise LLMError(f"anthropic SDK {a.__version__} 太旧（需要 0.120 以上）：pip install -U anthropic") from e
+            if "authentication" in str(e):  # the SDK found no credentials at all
+                raise LLMError(_NO_LOGIN) from e
+            raise
         except a.BadRequestError as e:
             raise LLMError(f"Claude 请求无效：{e.message}") from e
+        except a.NotFoundError as e:
+            raise LLMError(self.model_help(model, bool(images))) from e
         except a.AuthenticationError as e:
-            raise LLMError("Claude 认证失败：设置 ANTHROPIC_API_KEY，或运行 `ant auth login`") from e
+            raise LLMError(_NO_LOGIN) from e
         except a.RateLimitError as e:
             raise LLMError("Claude 触发限流，稍后再试或调低并发（--concurrency）") from e
         except a.APIStatusError as e:

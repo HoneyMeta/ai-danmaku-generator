@@ -1,5 +1,5 @@
 Pillow>=9.5
 imageio-ffmpeg>=0.4.9
 # optional:
-# anthropic>=0.70     # --provider claude
+# anthropic>=0.120    # --provider claude
 # faster-whisper>=1.0  # --asr (speech to text when a video has no subtitles)

@@ -67,6 +67,13 @@ def cmd_doctor(a) -> dict:
     if os.environ.get("DANMAKU_LLM_BASE_URL"):
         out["llmCustomBaseUrl"] = os.environ["DANMAKU_LLM_BASE_URL"]
     out["ok"] = bool(out["ffmpeg"] and out["pillow"])
+    if a.llm or a.provider or a.api_key or a.base_url or a.model or a.vision_model:
+        from .llm.selftest import check
+        out["llm"] = check(_llm_config(a))
+        if out["ok"] and not out["llm"]["ok"]:
+            out["ok"] = False
+            out["next"] = "本机环境没问题，模型服务没通：看 llm 里的 error"
+            return out
     out["next"] = ("助手模式：python scripts/danmaku.py prepare <视频/小说/漫画>；"
                    "代码/命令行模式：python scripts/danmaku.py run <输入> --provider <服务商> --api-key <key>")
     return out
@@ -178,13 +185,18 @@ def cmd_status(a) -> dict:
     return st
 
 
-def cmd_run(a) -> dict:
-    from .auto import generate
+def _llm_config(a):
     from .llm import LLMConfig
     cfg = LLMConfig.from_env(provider=a.provider, api_key=a.api_key, base_url=a.base_url, model=a.model, vision_model=a.vision_model,
-                             concurrency=a.concurrency, temperature=a.temperature)
+                             concurrency=getattr(a, "concurrency", None), temperature=getattr(a, "temperature", None))
     if a.no_vision:
         cfg.vision = False
+    return cfg
+
+
+def cmd_run(a) -> dict:
+    from .auto import generate
+    cfg = _llm_config(a)
     res = generate(a.input, llm=cfg, work_dir=a.out, density=_density(a.density), formats=a.formats, seed=a.seed, title=a.title,
                    subs=a.subs, asr=a.asr, refresh_memes=(False if a.no_memes else (True if a.refresh_memes else "auto")),
                    hot_url=a.hot_url, fresh_memes=a.memes_file, fresh_ratio=a.fresh_ratio, reuse=not a.fresh_run,
@@ -194,13 +206,24 @@ def cmd_run(a) -> dict:
 
 # ---------------------------------------------------------------------- main
 
+def _add_llm_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--provider", help="claude / deepseek / qwen / doubao / glm / gemini / kimi / openai / openrouter / siliconflow / ollama / custom")
+    p.add_argument("--api-key", help="也可用环境变量 DANMAKU_LLM_API_KEY 或各家的 *_API_KEY")
+    p.add_argument("--base-url", help="OpenAI 兼容接口地址（custom / 自建代理时用）")
+    p.add_argument("--model", help="文本模型（默认用该厂商的推荐模型）")
+    p.add_argument("--vision-model", help="看图模型（默认用该厂商的推荐模型）")
+    p.add_argument("--no-vision", action="store_true", help="不看画面，只用字幕理解视频")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="danmaku", description="给视频、小说、漫画生成弹幕")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    d = sub.add_parser("doctor", help="检查环境")
+    d = sub.add_parser("doctor", help="检查环境；加 --llm 再测一下模型服务通不通")
     d.add_argument("--font", help="检查指定的字体文件能否用于截图")
+    d.add_argument("--llm", action="store_true", help="给模型服务发一次文字请求和一次看图请求（用量很小），确认 Key、模型名和看图都可用")
+    _add_llm_args(d)
     d.set_defaults(fn=cmd_doctor)
 
     pr = sub.add_parser("prepare", help="抽帧/切分，生成理解包")
@@ -290,12 +313,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="用 LLM API 一键生成（代码/命令行模式）")
     r.add_argument("input", help="视频、小说或漫画")
-    r.add_argument("--provider", help="claude / deepseek / qwen / doubao / glm / gemini / kimi / openai / openrouter / siliconflow / ollama / custom")
-    r.add_argument("--api-key", help="也可用环境变量 DANMAKU_LLM_API_KEY 或各家的 *_API_KEY")
-    r.add_argument("--base-url", help="OpenAI 兼容接口地址（custom / 自建代理时用）")
-    r.add_argument("--model", help="文本模型（默认用该厂商的推荐模型）")
-    r.add_argument("--vision-model", help="看图模型（默认用该厂商的推荐模型）")
-    r.add_argument("--no-vision", action="store_true", help="不看画面，只用字幕理解视频")
+    _add_llm_args(r)
     r.add_argument("--concurrency", type=int, help="并发请求数（默认 4）")
     r.add_argument("--temperature", type=float, help="写弹幕的温度（默认 0.9）")
     r.add_argument("--out", help="工作目录")

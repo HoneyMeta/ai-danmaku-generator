@@ -246,16 +246,26 @@ print(len(result.danmaku), result.files["html"])
 
 | `provider` | Default model | Vision | Key variable |
 |---|---|---|---|
-| `claude` | `claude-opus-5-5` (official `anthropic` SDK) | ✓ | `ANTHROPIC_API_KEY` or `ant auth login` |
-| `qwen` | `qwen-plus` / `qwen-vl-max` | ✓ | `DASHSCOPE_API_KEY` |
-| `doubao` | `doubao-seed-1-6-251015` | ✓ | `ARK_API_KEY` |
-| `glm` | `glm-4-flash` / `glm-4v-flash` | ✓ | `ZHIPUAI_API_KEY` |
-| `gemini` | `gemini-2.5-flash` | ✓ | `GEMINI_API_KEY` |
-| `deepseek` | `deepseek-chat` | ✗ (subtitled video and novels only) | `DEEPSEEK_API_KEY` |
-| `kimi` / `openai` / `openrouter` / `siliconflow` / `ollama` | set `--model` | depends | their own keys |
-| `custom` | any OpenAI-compatible API: `--base-url` + `--model` | depends | `DANMAKU_LLM_API_KEY` |
+| `claude` | `claude-opus-5-6` (official `anthropic` SDK) | ✓ | `ANTHROPIC_API_KEY` or `ant auth login` |
+| `qwen` | `qwen-plus` / `qwen3.7-plus` | ✓ | `DASHSCOPE_API_KEY` |
+| `doubao` | `doubao-seed-2-0-lite-260428` | ✓ | `ARK_API_KEY` |
+| `glm` | `glm-4.7-flash` / `glm-4.6v-flash` (both free) | ✓ | `ZHIPUAI_API_KEY` |
+| `gemini` | `gemini-3.5-flash-lite` | ✓ | `GEMINI_API_KEY` |
+| `deepseek` | `deepseek-flash` | ✓ | `DEEPSEEK_API_KEY` |
+| `kimi` / `openai` / `openrouter` / `siliconflow` / `ollama` | set `--model`, plus `--vision-model` for images | depends | their own keys |
+| `custom` | any OpenAI-compatible API: `--base-url` + `--model`, plus `--vision-model` for images | depends | `DANMAKU_LLM_API_KEY` |
 
-With Claude, server-side refusal fallbacks are on by default: a declined request is continued on a fallback model.
+Default model ids were checked against each provider's own documentation on 2026-12-23. Models are retired quickly, so test before a long run:
+
+```bash
+danmaku doctor --llm --provider deepseek --api-key sk-xxx
+```
+
+It sends one short text request and one small plain-colour image, and tells you whether the key works, whether the model still exists and whether it really sees the image. If a model id is gone, the error lists similar models your key can use.
+
+One-line comments need no long reasoning, so thinking is switched off by default for `deepseek`, `qwen`, `doubao` and `glm`, which saves time and tokens. To leave it on, pass `LLMConfig(extra_body={})` in code.
+
+With Claude, server-side refusal fallbacks are on by default: a declined request is continued on a fallback model. `claude-opus-5-6` requires 30-day data retention; organizations with zero data retention should add `--model claude-opus-5-5 --vision-model claude-opus-5-5`.
 
 </details>
 

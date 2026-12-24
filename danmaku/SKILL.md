@@ -170,7 +170,15 @@ python scripts/danmaku.py run "<输入>" --provider qwen --api-key sk-xxx --dens
 - `deepseek`、`qwen`、`doubao`、`glm`、`gemini`、`kimi`、`openai`、`openrouter`、`siliconflow`、`ollama`。
 - `custom`：任意 OpenAI 兼容接口，配合 `--base-url` 和 `--model` 使用。
 
-视频和漫画需要视觉模型。DeepSeek 没有视觉能力，只能处理有字幕的视频和小说。
+`claude`、`deepseek`、`qwen`、`doubao`、`glm`、`gemini` 有默认模型，都能看图。其它服务商要用 `--model` 指定模型，视频和漫画还要用 `--vision-model` 指定看图模型；没有看图模型时，只能处理小说和有字幕的视频。
+
+正式跑之前先测一下服务通不通（两次很小的请求）：
+
+```bash
+python scripts/danmaku.py doctor --llm --provider qwen --api-key sk-xxx
+```
+
+`llm.ok` 为 false 时，把 `llm.error` 的意思告诉用户。报错里列出了相近模型，就从里面挑一个，用 `--model` 或 `--vision-model` 换上再测。
 
 ## 其它命令
 

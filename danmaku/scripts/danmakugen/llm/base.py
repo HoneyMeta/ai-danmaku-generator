@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import difflib
 import os
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -22,17 +24,28 @@ class Preset:
     key_envs: tuple[str, ...]
     api: str = "openai"  # "openai" (chat/completions) or "anthropic" (official SDK)
     note: str = ""
+    extra_body: dict = field(default_factory=dict)  # extra request fields; dropped again if the API rejects them
+    raw_base64: bool = False                        # images as bare base64 instead of a data: URL
 
 
+# Writing one-line comments needs no long reasoning, and reasoning tokens eat
+# into max_tokens, so thinking is switched off where the provider documents a switch.
+_NO_THINKING = {"thinking": {"type": "disabled"}}
+
+# Default model ids checked against each provider's own documentation on 2026-12-23.
 # Model ids that are not pinned here must be passed with --model / DANMAKU_LLM_MODEL.
 PRESETS: dict[str, Preset] = {
-    "claude": Preset(None, "claude-opus-5-5", "claude-opus-5-5", ("ANTHROPIC_API_KEY",), api="anthropic",
+    "claude": Preset(None, "claude-opus-5-6", "claude-opus-5-6", ("ANTHROPIC_API_KEY",), api="anthropic",
                      note="官方 anthropic SDK；也支持 `ant auth login` 登录"),
-    "deepseek": Preset("https://api.deepseek.com/v1", "deepseek-chat", None, ("DEEPSEEK_API_KEY",), note="无视觉：理解阶段只用字幕/正文"),
-    "qwen": Preset("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus", "qwen-vl-max", ("DASHSCOPE_API_KEY",)),
-    "doubao": Preset("https://ark.cn-beijing.volces.com/api/v3", "doubao-seed-1-6-251015", "doubao-seed-1-6-251015", ("ARK_API_KEY",)),
-    "glm": Preset("https://open.bigmodel.cn/api/paas/v4", "glm-4-flash", "glm-4v-flash", ("ZHIPUAI_API_KEY", "GLM_API_KEY")),
-    "gemini": Preset("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", "gemini-2.5-flash", ("GEMINI_API_KEY", "GOOGLE_API_KEY")),
+    "deepseek": Preset("https://api.deepseek.com/v1", "deepseek-flash", "deepseek-flash", ("DEEPSEEK_API_KEY",), extra_body=_NO_THINKING),
+    "qwen": Preset("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus", "qwen3.7-plus", ("DASHSCOPE_API_KEY",),
+                   extra_body={"enable_thinking": False}),
+    "doubao": Preset("https://ark.cn-beijing.volces.com/api/v3", "doubao-seed-2-0-lite-260428", "doubao-seed-2-0-lite-260428", ("ARK_API_KEY",),
+                     extra_body=_NO_THINKING),
+    "glm": Preset("https://open.bigmodel.cn/api/paas/v4", "glm-4.7-flash", "glm-4.6v-flash", ("ZHIPUAI_API_KEY", "GLM_API_KEY"),
+                  extra_body=_NO_THINKING, raw_base64=True),
+    "gemini": Preset("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite",
+                     ("GEMINI_API_KEY", "GOOGLE_API_KEY")),
     "kimi": Preset("https://api.moonshot.cn/v1", None, None, ("MOONSHOT_API_KEY", "KIMI_API_KEY")),
     "openai": Preset("https://api.openai.com/v1", None, None, ("OPENAI_API_KEY",)),
     "openrouter": Preset("https://openrouter.ai/api/v1", None, None, ("OPENROUTER_API_KEY",)),
@@ -60,6 +73,7 @@ class LLMConfig:
     concurrency: int = 4
     effort: str = "medium"            # Claude only
     extra_headers: dict = field(default_factory=dict)
+    extra_body: dict | None = None    # extra request fields (OpenAI-compatible only); None → the provider's preset, {} → none
 
     @property
     def preset(self) -> Preset:
@@ -79,7 +93,8 @@ class LLMConfig:
         base = self.base_url or os.environ.get("DANMAKU_LLM_BASE_URL") or preset.base_url
         model = self.model or os.environ.get("DANMAKU_LLM_MODEL") or preset.model
         vmodel = self.vision_model or os.environ.get("DANMAKU_LLM_VISION_MODEL") or preset.vision_model
-        cfg = replace(self, provider=p, api_key=key, base_url=base, model=model, vision_model=vmodel)
+        extra = dict(preset.extra_body if self.extra_body is None else self.extra_body)
+        cfg = replace(self, provider=p, api_key=key, base_url=base, model=model, vision_model=vmodel, extra_body=extra)
         if preset.api == "openai":
             if not base:
                 raise LLMError("需要 --base-url（或环境变量 DANMAKU_LLM_BASE_URL）")
@@ -129,9 +144,35 @@ class LLM:
     def complete(self, system: str, text: str, images: list[Path] | None = None, *, json_mode: bool = False) -> str:
         raise NotImplementedError
 
+    def list_models(self) -> list[str]:
+        """Model ids this key can use, or [] when the service does not say."""
+        return []
+
+    def model_help(self, model: str, for_images: bool) -> str:
+        """What to try when the service does not know `model`."""
+        flag = "--vision-model" if for_images else "--model"
+        near = similar_models(model, self.list_models())
+        if near:
+            return f"模型 {model} 不存在、已下线或没有开通。这个 Key 能用的相近模型：{'、'.join(near)}。用 {flag} 换一个"
+        return f"模型 {model} 不存在、已下线或没有开通。到服务商控制台查可用的模型名，用 {flag} 换一个"
+
     def describe(self) -> dict:
         c = self.config
         return {"provider": c.provider, "model": c.text_model, "visionModel": c.image_model if c.has_vision else None}
+
+
+def similar_models(model: str, available: list[str], limit: int = 5) -> list[str]:
+    """Closest ids first: same family (first word of the name), then similar spelling."""
+    want = model.lower()
+    family = re.split(r"[-_.:/\d]", want.rsplit("/", 1)[-1], maxsplit=1)[0]
+
+    def score(mid: str) -> float:
+        name = mid.lower()
+        s = difflib.SequenceMatcher(None, want, name).ratio()
+        return s + (0.5 if family and family in name else 0.0)
+
+    ranked = sorted(((score(m), m) for m in dict.fromkeys(available)), key=lambda x: (-x[0], x[1]))
+    return [m for s, m in ranked if s >= 0.6][:limit]
 
 
 def create(config: LLMConfig | None = None, **kw) -> LLM:

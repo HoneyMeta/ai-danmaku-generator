@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.3.0 (2026-12-23)
+
+- **更新默认模型**，模型名按各家官方文档核对于 2026-12-23：
+
+  | 服务商 | 原来 | 现在（文本 / 看图） | 原因 |
+  |---|---|---|---|
+  | `deepseek` | `deepseek-chat`，不能看图 | `deepseek-flash` / 同一个 | 旧模型 2026-07-24 停用；新模型能看图 |
+  | `doubao` | `doubao-seed-1-6-251015` | `doubao-seed-2-0-lite-260428` / 同一个 | 旧模型 2026-09-21 停用 |
+  | `gemini` | `gemini-2.5-flash` | `gemini-3.5-flash-lite` / 同一个 | 2026-12-01 起旧模型的请求被转到新模型 |
+  | `qwen` | `qwen-plus` / `qwen-vl-max` | `qwen-plus` / `qwen3.7-plus` | 官方模型列表里已经找不到 `qwen-vl-max` |
+  | `glm` | `glm-4-flash` / `glm-4v-flash` | `glm-4.7-flash` / `glm-4.6v-flash` | 换到现在的免费模型 |
+  | `claude` | `claude-opus-5-5` | `claude-opus-5-6` / 同一个 | 新一代，价格相同；要求 30 天数据保留 |
+
+- **DeepSeek 能看图了**：漫画和没有字幕的视频也可以用。
+- **`doctor --llm`**：发一次文字请求和一次看图请求，确认 Key、模型名和看图都可用。看图测试用随机颜色的小图，模型答不出颜色就提示它可能看不了图。可以加 `--provider`、`--api-key`、`--model`、`--vision-model`、`--base-url`。
+- **模型名失效时给出建议**：接口说模型不存在、已下线或没开通时，查一次这个 Key 的模型列表，报错里列出相近的模型和该用的参数。Claude 也支持。
+- **默认关闭思考**：`deepseek`、`qwen`、`doubao`、`glm` 的请求带上官方的关闭开关，省时间和 token。接口不认这个开关时，自动去掉重发。`LLMConfig` 新增 `extra_body`，可以换成自己的请求字段，`{}` 表示什么都不加。
+- **修复**：
+  - OpenAI 的新模型不接受 `max_tokens`，现在自动改用 `max_completion_tokens`。
+  - 接口拒绝 `temperature` 时去掉重发，不再占用一次重试，后面的请求也不再带。
+  - 模型把输出额度全花在思考上、正文为空时，明确报错，不再当成没写出来。
+  - 智谱的图片按官方示例直接传 base64。
+  - Claude 需要 `anthropic` 0.120 以上，原来写的 0.70 太低，会直接出错；现在版本太旧会提示升级。
+- 测试新增一个本地假服务器，覆盖上面这些情况。没有用真实 Key 逐家调用过，正式使用前请先跑一次 `doctor --llm`。
+
 ## v0.2.0 (2026-12-20)
 
 - **补弹幕**：`plan --existing <文件>`（可以给多次）读入作品已有的真实弹幕。

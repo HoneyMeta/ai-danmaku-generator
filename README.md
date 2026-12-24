@@ -204,18 +204,28 @@ for d in result.danmaku[:5]:
 
 | `provider` | 默认模型 | 视觉 | Key 环境变量 |
 |---|---|---|---|
-| `claude` | `claude-opus-5-5`（官方 anthropic SDK，`pip install anthropic`） | ✓ | `ANTHROPIC_API_KEY` 或 `ant auth login` |
-| `qwen` | `qwen-plus` / 视觉 `qwen-vl-max` | ✓ | `DASHSCOPE_API_KEY` |
-| `doubao` | `doubao-seed-1-6-251015` | ✓ | `ARK_API_KEY` |
-| `glm` | `glm-4-flash` / 视觉 `glm-4v-flash` | ✓ | `ZHIPUAI_API_KEY` |
-| `gemini` | `gemini-2.5-flash` | ✓ | `GEMINI_API_KEY` |
-| `deepseek` | `deepseek-chat` | ✗ 只能处理有字幕的视频和小说 | `DEEPSEEK_API_KEY` |
-| `kimi` / `openai` / `openrouter` / `siliconflow` / `ollama` | 用 `--model` 指定 | 视模型而定 | 各自的 Key |
-| `custom` | 任意 OpenAI 兼容接口：`--base-url` + `--model` | 视模型而定 | `DANMAKU_LLM_API_KEY` |
+| `claude` | `claude-opus-5-6`（官方 anthropic SDK，`pip install anthropic`） | ✓ | `ANTHROPIC_API_KEY` 或 `ant auth login` |
+| `qwen` | `qwen-plus` / 视觉 `qwen3.7-plus` | ✓ | `DASHSCOPE_API_KEY` |
+| `doubao` | `doubao-seed-2-0-lite-260428` | ✓ | `ARK_API_KEY` |
+| `glm` | `glm-4.7-flash` / 视觉 `glm-4.6v-flash`（都免费） | ✓ | `ZHIPUAI_API_KEY` |
+| `gemini` | `gemini-3.5-flash-lite` | ✓ | `GEMINI_API_KEY` |
+| `deepseek` | `deepseek-flash` | ✓ | `DEEPSEEK_API_KEY` |
+| `kimi` / `openai` / `openrouter` / `siliconflow` / `ollama` | 用 `--model` 指定，看图另加 `--vision-model` | 视模型而定 | 各自的 Key |
+| `custom` | 任意 OpenAI 兼容接口：`--base-url` + `--model`，看图另加 `--vision-model` | 视模型而定 | `DANMAKU_LLM_API_KEY` |
+
+默认模型名按各家官方文档核对于 2026-12-23。模型下线很快，正式跑之前可以先测一下：
+
+```bash
+danmaku doctor --llm --provider deepseek --api-key sk-xxx
+```
+
+它发一次很短的文字请求和一次纯色小图请求，告诉你 Key 对不对、模型还在不在、是不是真的看得到图。模型名失效时，会列出这个 Key 能用的相近模型。
+
+写弹幕不需要长时间思考，所以 `deepseek`、`qwen`、`doubao`、`glm` 默认关掉思考，省时间也省 token。想打开就在代码里传 `LLMConfig(extra_body={})`。
 
 通用环境变量：`DANMAKU_LLM_PROVIDER`、`DANMAKU_LLM_API_KEY`、`DANMAKU_LLM_BASE_URL`、`DANMAKU_LLM_MODEL`、`DANMAKU_LLM_VISION_MODEL`。
 
-使用 Claude 时默认开启服务端拒答回退（`fallbacks`）：请求被安全分类器拒绝时，会自动换到回退模型继续完成。
+使用 Claude 时默认开启服务端拒答回退（`fallbacks`）：请求被安全分类器拒绝时，会自动换到回退模型继续完成。`claude-opus-5-6` 要求组织开启 30 天数据保留；用零数据保留（ZDR）的组织请加 `--model claude-opus-5-5 --vision-model claude-opus-5-5`。
 
 视频没有字幕时，可以加 `--subs 字幕.srt` 指定字幕，或者 `--asr` 用 faster-whisper 识别语音（需 `pip install faster-whisper`）。
 
@@ -286,11 +296,12 @@ flowchart LR
 </details>
 
 <details>
-<summary><b>最新版本 v0.2.0 更新摘要</b></summary>
+<summary><b>最新版本 v0.3.0 更新摘要</b></summary>
 
-- 补弹幕：`plan --existing` 读入已有的真实弹幕，只补和目标曲线的差额；`export --emit merged` 合并导出，真实弹幕原样保留，生成的弹幕带来源标记。
-- 新命令 `check`：对照真实弹幕或计划，逐项比较密度、长度、颜色、位置、重复率。`plan --style-from` 按真实弹幕的风格规划。
-- 质检拦截没换掉的梗模板「XX」。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 换掉已经下线的默认模型：DeepSeek、豆包的旧默认模型已停用，Gemini 的已被转到新模型，通义千问、智谱、Claude 也一起更新。DeepSeek 现在能看图，漫画和没字幕的视频也能用。
+- 新增 `doctor --llm`：正式跑之前，用两次很小的请求确认 Key、模型名和看图都没问题。
+- 模型名失效时，报错里直接列出这个 Key 能用的相近模型。
+- 上一版 v0.2.0：补弹幕、`check` 对照真实弹幕、`--style-from`。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 </details>
 

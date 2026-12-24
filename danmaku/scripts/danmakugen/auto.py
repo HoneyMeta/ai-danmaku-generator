@@ -91,7 +91,7 @@ def generate(
     # 2. understand
     vision = model.config.has_vision
     if kind == "comic" and not vision:
-        raise LLMError("漫画需要能看图的模型（如 claude / qwen 的 qwen-vl / glm-4v / gemini / doubao）")
+        raise LLMError("漫画需要能看图的模型：claude / deepseek / qwen / doubao / glm / gemini 默认就能看图，其它服务商用 --vision-model 指定一个")
     if kind == "video" and not vision and manifest["subtitles"]["count"] == 0:
         raise LLMError("当前模型看不了图，视频也没有字幕：换一个支持视觉的模型，或用 subs= 提供字幕、asr=True 语音识别")
     if kind == "video" and not vision:

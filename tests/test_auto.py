@@ -74,7 +74,8 @@ def test_config_presets(monkeypatch):
     assert cfg.provider == "qwen" and cfg.api_key == "sk-test" and cfg.has_vision
     with pytest.raises(LLMError):
         LLMConfig(provider="openai", api_key="k").resolved()  # model required
-    assert not LLMConfig(provider="deepseek", api_key="k").resolved().has_vision
+    assert LLMConfig(provider="deepseek", api_key="k").resolved().has_vision
+    assert not LLMConfig(provider="kimi", api_key="k", model="m").resolved().has_vision  # no known image model
     with pytest.raises(LLMError):
         LLMConfig(provider="nope").resolved()
     llm = create(LLMConfig(provider="custom", base_url="http://localhost:1/v1", model="m", api_key="k"))
