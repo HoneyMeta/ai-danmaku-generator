@@ -12,7 +12,7 @@ Step by step (the same steps an AI assistant runs in agent mode)::
     from danmakugen import prepare, merge_scenes, plan, assemble, export
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from .util import DanmakuError  # noqa: E402
 

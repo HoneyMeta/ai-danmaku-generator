@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-danmaku-generator"
-version = "0.3.0"
+version = "0.4.0"
 description = "AI 弹幕生成器：给视频、小说、漫画自动生成以假乱真的 B 站弹幕和段评。Danmaku (bullet comment) generator: Agent Skill + Python library."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -22,7 +22,8 @@ dependencies = ["Pillow>=9.5", "imageio-ffmpeg>=0.4.9"]
 [project.optional-dependencies]
 claude = ["anthropic>=0.120"]
 asr = ["faster-whisper>=1.0"]
-dev = ["pytest>=7", "anthropic>=0.120"]
+pdf = ["pypdfium2>=5"]
+dev = ["pytest>=7", "pytest-xdist>=3", "anthropic>=0.120", "pypdfium2>=5"]
 
 [project.urls]
 Homepage = "https://github.com/HoneyMeta/ai-danmaku-generator"

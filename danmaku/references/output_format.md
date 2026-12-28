@@ -10,6 +10,7 @@
 | `artplayer.json` | ArtPlayer `artplayer-plugin-danmuku` 的 `danmuku` 数据 |
 | `dplayer.json` | DPlayer 弹幕接口 v3 的返回格式 |
 | `danmaku.json` | 简单数组，自己写前端时用 |
+| `positions.json` | 小说、漫画：编号和原作的对应关系，见下文。作品没有分章、又是整部做的时候没有这个文件 |
 | `shots/shot-XX.jpg` | 带弹幕的截图（视频带播放器底栏，小说是带段评面板的阅读页） |
 | `wall.jpg` | 截图墙 |
 | `preview.gif` | 弹幕最密的几秒做成的动图（`--formats gif`） |
@@ -38,6 +39,19 @@
 | `reply_to` | 被回复的弹幕编号。`d` 开头是生成的弹幕，`e` 开头是真实弹幕（见工作目录的 `existing.jsonl`） |
 
 生成网友的 `user.mid_hash` 一律以 `aidm` 开头（B 站 XML 里 `p` 属性的第 7 项也是它）。真实的 B 站用户 hash 是十六进制，不会这样开头，站点可以据此找出并移除生成的弹幕。
+
+## 小说和漫画：对应回原作
+
+只做了几章时，`t` 里的段落号和页码从 1 重新数。要把段评放回自己的网站或 App，用 `positions.json`：
+
+```json
+{"unit": "para", "chapters": [{"no": 12, "title": "第十二章 夜雨", "start": 1, "end": 46, "source_start": 803}]}
+```
+
+- `no`：这一章在整部作品目录里的编号；`start` / `end`：它占的段落（漫画是页）。
+- 这一章里的第几段 = `t - start + 1`；整部作品里的第几段 = `t - start + source_start`。
+- 太长的段落会切成几段（每段最多约 400 字），所以段数可能比原文多。
+- 漫画另有 `pages`：`page` 是这里的页码，`source_page` 是原作的页码，`source` 是图片文件名。
 
 ## 补弹幕：合并导出
 

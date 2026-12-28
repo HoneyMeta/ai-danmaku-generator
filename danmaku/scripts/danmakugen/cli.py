@@ -53,7 +53,7 @@ def cmd_doctor(a) -> dict:
         out["ffmpeg"] = None
         out["ffmpegHint"] = str(e)
     out["cjkFont"] = find_cjk_font(a.font)
-    for mod, key in (("PIL", "pillow"), ("imageio_ffmpeg", "imageioFfmpeg"), ("faster_whisper", "fasterWhisper"), ("anthropic", "anthropic")):
+    for mod, key in (("PIL", "pillow"), ("imageio_ffmpeg", "imageioFfmpeg"), ("pypdfium2", "pypdfium2"), ("faster_whisper", "fasterWhisper"), ("anthropic", "anthropic")):
         try:
             m = __import__(mod)
             out[key] = getattr(m, "__version__", "ok")
@@ -79,11 +79,33 @@ def cmd_doctor(a) -> dict:
     return out
 
 
+def cmd_chapters(a) -> dict:
+    from .ingest import contents
+    whole = contents(a.input, a.kind)
+    unit = "字" if whole["kind"] == "text" else "页"
+    rows = [f"{n} {c['title']}（{c['size']} {unit}）" for n, c in enumerate(whole["chapters"], 1)]
+    out = {"kind": whole["kind"], "title": whole["title"], "total": f"{whole['total']} {unit}", "count": len(rows)}
+    if a.find:
+        from .selection import normalize
+        rows = [r for r in rows if normalize(a.find) in normalize(r)]
+        out["found"] = len(rows)
+    if a.limit and len(rows) > a.limit:
+        out["chapters"] = rows[: a.limit]
+        out["more"] = f"还有 {len(rows) - a.limit} 章没列出：加 --limit 0 全部列出，或用 --find 关键词 查找"
+    else:
+        out["chapters"] = rows
+    if whole["skipped"]:
+        out["skipped"] = whole["skipped"]
+    out["next"] = ("没有分章的信息，用 prepare --pages 10-24 按页选" if whole["kind"] == "comic" and not whole["chapters"] else
+                   "只做一部分：prepare --chapters 3-5,8（编号就是上面每行开头的数字），也可以写标题：--chapters 第12章-第15章")
+    return out
+
+
 def cmd_prepare(a) -> dict:
     from .ingest import prepare
     return prepare(a.input, a.out, kind=a.kind, title=a.title, interval=a.interval, frames=a.frames, subs=a.subs,
                    asr=a.asr, asr_model=a.asr_model, pack_sheets=a.pack_sheets, pack_chars=a.pack_chars,
-                   pack_pages=a.pack_pages, force=a.force)
+                   pack_pages=a.pack_pages, chapters=a.chapters, pages=a.pages, force=a.force)
 
 
 def cmd_scenes(a) -> dict:
@@ -199,7 +221,7 @@ def cmd_run(a) -> dict:
     cfg = _llm_config(a)
     res = generate(a.input, llm=cfg, work_dir=a.out, density=_density(a.density), formats=a.formats, seed=a.seed, title=a.title,
                    subs=a.subs, asr=a.asr, refresh_memes=(False if a.no_memes else (True if a.refresh_memes else "auto")),
-                   hot_url=a.hot_url, fresh_memes=a.memes_file, fresh_ratio=a.fresh_ratio, reuse=not a.fresh_run,
+                   hot_url=a.hot_url, chapters=a.chapters, pages=a.pages, fresh_memes=a.memes_file, fresh_ratio=a.fresh_ratio, reuse=not a.fresh_run,
                    existing=a.existing or None, export_options={"emit": a.emit}, on_progress=_progress)
     return res.to_dict()
 
@@ -215,6 +237,11 @@ def _add_llm_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-vision", action="store_true", help="不看画面，只用字幕理解视频")
 
 
+def _add_part_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--chapters", help="小说或分章的漫画：只做这几章，如 3-5,8 或 第12章-第15章（编号见 chapters 命令）")
+    p.add_argument("--pages", help="漫画：只做这几页，如 10-24")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="danmaku", description="给视频、小说、漫画生成弹幕")
     p.add_argument("--version", action="version", version=__version__)
@@ -226,8 +253,16 @@ def build_parser() -> argparse.ArgumentParser:
     _add_llm_args(d)
     d.set_defaults(fn=cmd_doctor)
 
+    ch = sub.add_parser("chapters", help="列出小说或漫画的目录和编号，配合 --chapters 只做一部分")
+    ch.add_argument("input", help="小说 .txt/.md/.epub，或漫画文件夹/.cbz/.zip/.pdf/.epub")
+    ch.add_argument("--kind", choices=["text", "comic"])
+    ch.add_argument("--find", help="只列标题里有这些字的章节")
+    ch.add_argument("--limit", type=int, default=300, help="最多列多少章（默认 300，0 = 全部）")
+    ch.set_defaults(fn=cmd_chapters)
+
     pr = sub.add_parser("prepare", help="抽帧/切分，生成理解包")
-    pr.add_argument("input", help="视频文件、小说 .txt/.md/.epub，或漫画图片文件夹/压缩包")
+    pr.add_argument("input", help="视频文件，小说 .txt/.md/.epub，或漫画图片文件夹/.cbz/.zip/.pdf/.epub")
+    _add_part_args(pr)
     pr.add_argument("--out", help="工作目录（默认放在输入旁边：<名字>.danmaku）")
     pr.add_argument("--kind", choices=["video", "text", "comic"])
     pr.add_argument("--title", help="作品名（默认取文件名；文件名是乱码或编号时建议给）")
@@ -313,6 +348,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="用 LLM API 一键生成（代码/命令行模式）")
     r.add_argument("input", help="视频、小说或漫画")
+    _add_part_args(r)
     _add_llm_args(r)
     r.add_argument("--concurrency", type=int, help="并发请求数（默认 4）")
     r.add_argument("--temperature", type=float, help="写弹幕的温度（默认 0.9）")

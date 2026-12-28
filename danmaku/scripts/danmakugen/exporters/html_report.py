@@ -225,7 +225,7 @@ if (DATA.kind === 'video'){
   let page = 1; const P = DATA.pages.length;
   body.innerHTML = '<div class="ctrl"><button id="prev">上一页</button><span id="pn"></span><button id="next">下一页</button></div><div class="player" style="max-width:760px"><img class="page" id="pg"><div class="dm-layer" id="layer"></div></div>';
   let t0 = performance.now(), stage = null; const layer = $('#layer');
-  function show(){ $('#pg').src = DATA.pages[page - 1].file; $('#pn').textContent = page + ' / ' + P; t0 = performance.now(); layer.innerHTML = '';
+  function show(){ $('#pg').src = DATA.pages[page - 1].file; const o = DATA.pages[page - 1].source_page; $('#pn').textContent = page + ' / ' + P + (o ? '（原第 ' + o + ' 页）' : ''); t0 = performance.now(); layer.innerHTML = '';
     const list = DATA.danmaku.filter(d => Math.floor(d.t) === page).map(d => ({...d, tt: (d.t - page) * 10}));
     stage = makeStage(layer, list, () => ((performance.now() - t0) / 1000) % 18, {area: 0.85}); }
   $('#prev').onclick = () => { page = Math.max(1, page - 1); show(); }; $('#next').onclick = () => { page = Math.min(P, page + 1); show(); };

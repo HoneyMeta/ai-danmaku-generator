@@ -128,7 +128,7 @@ npx skills add HoneyMeta/ai-danmaku-generator
 | Codex | `~/.agents/skills/` |
 | OpenCode | `~/.config/opencode/skills/` |
 
-依赖只有 Pillow 和 imageio-ffmpeg（自带 ffmpeg），助手第一次运行时会自动检查并安装。
+依赖只有 Pillow 和 imageio-ffmpeg（自带 ffmpeg），助手第一次运行时会自动检查并安装。漫画是 PDF 时另外需要 `pip install pypdfium2`。
 
 ## 快速开始
 
@@ -143,7 +143,15 @@ npx skills add HoneyMeta/ai-danmaku-generator
 ```
 
 ```text
+用 danmaku 给 D:\novel\修仙界外卖员.epub 的第 12 章到第 15 章加段评
+```
+
+```text
 用 danmaku 给 D:\comic\ch01 这个漫画文件夹生成弹幕，导出截图和报告
+```
+
+```text
+用 danmaku 给 D:\comic\第3卷.pdf 的第 10 到 24 页生成弹幕
 ```
 
 助手跑完会告诉你弹幕条数、输出目录，并给你看截图墙。所有文件都在输入文件旁边的 `<文件名>.danmaku/out/` 里。
@@ -154,6 +162,20 @@ npx skills add HoneyMeta/ai-danmaku-generator
 - 「先采集一下最新的二次元热梗再生成」
 - 「导出一个 gif 动图」
 - 「只要 B 站 XML」
+
+### 长篇只做几章
+
+小说和漫画可以只做一部分，不用一次跑完整本：
+
+```bash
+danmaku chapters 小说.epub                         # 看目录和编号，--find 夜雨 可以按标题查找
+danmaku prepare 小说.epub --chapters 第12章-第15章   # 也可以写编号：--chapters 3-5,8
+danmaku prepare 漫画.pdf --pages 10-24
+```
+
+- 每个部分有自己的工作目录，今天做前五章、明天接着做，互不影响。
+- 导出里的 `positions.json` 记着每一段、每一页在原作里的位置，方便把段评放回自己的网站或 App。
+- 一键命令同样支持：`danmaku run 小说.epub --chapters 1-3 --provider qwen --api-key sk-xxx`。
 
 ### 给已有弹幕的作品补弹幕
 
@@ -253,7 +275,7 @@ flowchart LR
 
 | 模块 | 功能 |
 |---|---|
-| **输入** | 视频：mp4 / mkv / mov / webm / flv 等。小说：txt / md，自动识别章节，兼容 GBK、UTF-16 编码。漫画：图片文件夹 / cbz / zip，按自然顺序排页 |
+| **输入** | 视频：mp4 / mkv / mov / webm / flv 等。小说：txt / md / epub，自动识别章节，兼容 GBK、UTF-16 编码；EPUB 跳过封面、版权页、目录、注释号和注音。漫画：图片文件夹（可按话分子文件夹）/ cbz / zip / pdf / 图片版 epub，按自然顺序排页。长篇可以只选几章或几页 |
 | **字幕** | 外挂字幕（同名 .srt / .ass / .vtt，优先中文）、内嵌字幕轨、faster-whisper 语音识别 |
 | **理解** | 均匀抽帧，相邻相似帧自动去重；3×3 联系表标注帧号与时间；理解结果按包保存，可断点续做 |
 | **规划** | 4 档密度预设或自定义数值；按爆点强度生成密度曲线；复读名台词、刷屏、片头打卡、片尾道别、高能预警、楼中回复；情绪跟着爆点走（感动不抢跑，悲伤之后不笑）；Zipf 长尾的活跃网友分布，单个网友发言有上限；大会员彩色弹幕、顶部弹幕、小字号弹幕 |
@@ -296,12 +318,13 @@ flowchart LR
 </details>
 
 <details>
-<summary><b>最新版本 v0.3.0 更新摘要</b></summary>
+<summary><b>最新版本 v0.4.0 更新摘要</b></summary>
 
-- 换掉已经下线的默认模型：DeepSeek、豆包的旧默认模型已停用，Gemini 的已被转到新模型，通义千问、智谱、Claude 也一起更新。DeepSeek 现在能看图，漫画和没字幕的视频也能用。
-- 新增 `doctor --llm`：正式跑之前，用两次很小的请求确认 Key、模型名和看图都没问题。
-- 模型名失效时，报错里直接列出这个 Key 能用的相近模型。
-- 上一版 v0.2.0：补弹幕、`check` 对照真实弹幕、`--style-from`。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 小说可以直接用 EPUB：按书里的目录分章，封面、版权页、目录、注释号和注音自动跳过。
+- 漫画可以直接用 PDF 和图片版 EPUB，也可以是“作品 / 第 1 话 / 图片”这样分了子文件夹的。
+- 长篇可以只做几章或几页：`--chapters 第12章-第15章`、`--pages 10-24`，新增 `chapters` 命令看目录。
+- 导出多一个 `positions.json`，写明每一段、每一页在原作里的位置。
+- 上一版 v0.3.0：更新各家默认模型、`doctor --llm`。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 </details>
 

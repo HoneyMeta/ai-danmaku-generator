@@ -234,7 +234,8 @@ def comic_shots(work: Path, pages: list[dict], records: list[dict], out_dir: Pat
         bar = Image.new("RGB", (img.width, 48), (22, 22, 24))
         d = ImageDraw.Draw(bar)
         font = load_font(20, font_path)
-        d.text((16, 12), f"第 {page}/{len(pages)} 页 · 本页弹幕 {len(recs)} 条 · 全部 {len(records)} 条", font=font, fill=(210, 210, 210))
+        origin = f"（原第 {pinfo['source_page']} 页）" if pinfo.get("source_page") else ""
+        d.text((16, 12), f"第 {page}/{len(pages)} 页{origin} · 本页弹幕 {len(recs)} 条 · 全部 {len(records)} 条", font=font, fill=(210, 210, 210))
         canvas = Image.new("RGB", (img.width, img.height + 48))
         canvas.paste(img, (0, 0))
         canvas.paste(bar, (0, img.height))

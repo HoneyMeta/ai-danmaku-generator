@@ -110,6 +110,11 @@ def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir:
     if "json" in fmts:
         files["json"] = str(web.write_plain(records, out / "danmaku.json"))
 
+    where = positions(manifest)
+    if where:
+        write_json(out / "positions.json", where)
+        files["positions"] = str(out / "positions.json")
+
     shot_list: list[dict] = []
     wall_path = gif_path = None
     if "shots" in fmts or "wall" in fmts:
@@ -167,6 +172,18 @@ def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir:
         result["new"] = len(records) - n_real
     write_json(out / "export.json", result)
     return result
+
+
+def positions(manifest: dict) -> dict | None:
+    """Where the numbers in `t` are in the original: chapters, and for a comic the page files. None when there is nothing to tell."""
+    chapters = [{"no": c.get("no", n), "title": c["title"], "start": c["start"], "end": c["end"], "source_start": c.get("source_start", c["start"])}
+                for n, c in enumerate(manifest.get("chapters") or [], 1)]
+    if manifest["kind"] == "video" or not (manifest.get("part") or len(chapters) > 1):
+        return None
+    out = {"unit": manifest["unit"], "chapters": chapters}
+    if manifest["kind"] == "comic":
+        out["pages"] = [{"page": p["page"], "source_page": p.get("source_page", p["page"]), "source": p["source"]} for p in manifest["pages"]]
+    return out
 
 
 def _write_html(work: Path, out: Path, manifest: dict, scenes: dict, records: list[dict], shot_list, wall_path, gif_path, stats) -> Path:

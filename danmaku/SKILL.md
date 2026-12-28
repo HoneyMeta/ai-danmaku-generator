@@ -1,8 +1,8 @@
 ---
 name: danmaku
-description: 给视频、小说、漫画生成以假乱真的弹幕（B站风格滚动评论 / 段评）：抽帧理解剧情，模拟各类网友（课代表、吐槽役、CP粉、复读机、玩梗人……）配上网名和热梗，导出 JSONL、B站 XML、ASS 字幕、播放器 JSON、带弹幕的截图和 HTML 报告。Use when the user asks to 生成弹幕 / 加弹幕 / 做弹幕 / 补弹幕 / 弹幕生成 / 给视频配弹幕 / 给小说加段评 / 漫画弹幕 / danmaku / bullet comments / bilibili-style comments for a video (.mp4 .mkv .mov …), a novel (.txt .md) or a comic (image folder, .cbz).
+description: 给视频、小说、漫画生成以假乱真的弹幕（B站风格滚动评论 / 段评）：抽帧理解剧情，模拟各类网友（课代表、吐槽役、CP粉、复读机、玩梗人……）配上网名和热梗，导出 JSONL、B站 XML、ASS 字幕、播放器 JSON、带弹幕的截图和 HTML 报告。Use when the user asks to 生成弹幕 / 加弹幕 / 做弹幕 / 补弹幕 / 弹幕生成 / 给视频配弹幕 / 给小说加段评 / 漫画弹幕 / danmaku / bullet comments / bilibili-style comments for a video (.mp4 .mkv .mov …), a novel (.txt .md .epub) or a comic (image folder, .cbz, .pdf, .epub).
 license: MIT
-compatibility: Python 3.10+，依赖 Pillow 与 imageio-ffmpeg（自带 ffmpeg）。助手需要能看图片（理解视频画面和漫画）。Claude Code、Codex、OpenCode 等能运行命令的助手均可使用。
+compatibility: Python 3.10+，依赖 Pillow 与 imageio-ffmpeg（自带 ffmpeg），漫画是 PDF 时再装 pypdfium2。助手需要能看图片（理解视频画面和漫画）。Claude Code、Codex、OpenCode 等能运行命令的助手均可使用。
 ---
 
 # danmaku · AI 弹幕生成器
@@ -40,8 +40,23 @@ python scripts/danmaku.py prepare "<视频/小说/漫画路径>" [--title 作品
 
 - `--title`：作品名会出现在截图、截图墙和报告里。文件名是编号或乱码（`VID_2031.mp4`、`bbb_720p.mp4`）时，一定给一个真名。
 - 视频会抽帧，拼成 3×3 联系表，并自动找字幕：同名字幕、内嵌字幕，或者 `--asr` 语音识别（需要 faster-whisper）。画面几乎不变的帧会省略，包里会注明。
-- 小说会按段编号。漫画（图片文件夹或 .cbz）会按页整理。
+- 小说（.txt / .md / .epub）会按段编号，EPUB 的封面、版权页和目录会跳过。
+- 漫画会按页整理：图片文件夹（里面可以再按话分文件夹）、.cbz / .zip、.pdf、图片版 .epub。PDF 需要先 `pip install pypdfium2`。
+- `.mobi` / `.azw3`、文字版 PDF、`.cbr` 读不了，报错里会说该转成什么，照着转告用户。
 - 输出里的 `packs` 是理解包列表。视频太长、包太多时，可以用 `--interval 8` 拉大抽帧间隔。
+
+**长篇只做一部分**：用户点名了哪几章、哪几页，或者整部作品太长（`prepare` 的输出里有 `hint`）时，先看目录再选：
+
+```bash
+python scripts/danmaku.py chapters "<小说/漫画路径>" [--find 关键词]
+python scripts/danmaku.py prepare "<小说/漫画路径>" --chapters 3-5,8
+```
+
+- `--chapters` 里的数字是目录里每行开头的编号，不一定等于章节号（前面可能有序章、卷名）。写标题更稳：`--chapters 第12章-第15章`，中文数字和阿拉伯数字通用。
+- 漫画没有分章时，用 `--pages 10-24`。
+- 看一眼输出里的 `selected`，确认选中的就是用户要的那几章。
+- 每个部分有自己的工作目录（`书名.ch3-5.danmaku/`），今天做前五章、明天做后五章，互不影响。
+- 用户没说做多少、作品又很长时，先问一句：全部做，还是先做开头几章。
 
 ### 2. 理解作品
 

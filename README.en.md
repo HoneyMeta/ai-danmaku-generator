@@ -183,7 +183,7 @@ Or copy the `danmaku/` folder into your assistant's skills directory:
 | Codex | `~/.agents/skills/` |
 | OpenCode | `~/.config/opencode/skills/` |
 
-The only dependencies are Pillow and imageio-ffmpeg, which bundles ffmpeg. The assistant checks and installs them on the first run.
+The only dependencies are Pillow and imageio-ffmpeg, which bundles ffmpeg. The assistant checks and installs them on the first run. Comics in PDF also need `pip install pypdfium2`.
 
 ## Quick start
 
@@ -197,7 +197,30 @@ Use the danmaku skill to generate danmaku for F:\video\demo.mp4
 Use danmaku to add paragraph comments to D:\novel\vol1.txt, make it lively
 ```
 
+```text
+Use danmaku to add paragraph comments to chapters 12 to 15 of D:\novel\story.epub
+```
+
+```text
+Use danmaku to generate danmaku for pages 10 to 24 of D:\comic\vol3.pdf
+```
+
 When it finishes, the assistant tells you the comment count and the output folder, and shows you the screenshot wall. Everything ends up in `<name>.danmaku/out/`, next to the input.
+
+### Only a part of a long novel or comic
+
+There is no need to run a whole book at once:
+
+```bash
+danmaku chapters story.epub                 # contents with numbers; --find rain searches the titles
+danmaku prepare story.epub --chapters 3-5,8   # or titles: --chapters "Chapter 12-Chapter 15"
+danmaku prepare comic.pdf --pages 10-24
+```
+
+- Input: novels in `.txt`, `.md` and `.epub`; comics as a picture folder (chapter folders inside are fine), `.cbz`, `.zip`, `.pdf` (`pip install pypdfium2`) or picture `.epub`.
+- Every part has a work folder of its own, so you can do five chapters today and the next five tomorrow.
+- `positions.json` in the output says where each paragraph and page is in the original, so that an app can put the comments back.
+- `danmaku run` takes the same options.
 
 ### Fill the gaps in existing danmaku
 

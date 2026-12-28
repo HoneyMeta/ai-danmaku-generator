@@ -1,18 +1,19 @@
-"""Novel / article input: split into chapters and numbered paragraphs."""
+"""Novel / article input (.txt, .md, .epub): split into chapters and numbered paragraphs."""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
+from . import epub
 from .util import read_text_auto
 
 TEXT_EXTS = {".txt", ".md", ".markdown", ".text"}
 
-_CHAPTER = re.compile(
+CHAPTER = re.compile(
     r"^\s*(?:#{1,6}\s*)?(?:"
-    r"第[0-9零〇一二三四五六七八九十百千两]+[章节回卷集话部篇]"
-    r"|chapter\s+\d+|序章|楔子|引子|尾声|番外|后记|前言"
+    r"第\s*[0-9０-９零〇一二三四五六七八九十百千两]+\s*(?:[章节節卷集话話部篇]|回(?![合中里裡说說书書]))"
+    r"|chapter\s+\d+|番外|(?:序章|楔子|引子|尾声|尾聲|后记|後記|前言)(?=$|[\s:：、.·\-—（(《0-9一二三四五六七八九十])"
     r")",
     re.I,
 )
@@ -20,6 +21,8 @@ _MD_HEADING = re.compile(r"^\s*#{1,6}\s+(.+)$")
 
 
 def load_text(path: str | Path, max_paragraph_chars: int = 400) -> dict:
+    if Path(path).suffix.lower() in epub.EPUB_EXTS:
+        return epub.load_novel(path, lambda text: _split_long(text, max_paragraph_chars))
     raw = read_text_auto(path)
     raw = raw.replace("\r\n", "\n").replace("\r", "\n").replace("　", " ")
     lines = [ln.strip() for ln in raw.split("\n")]
@@ -31,7 +34,7 @@ def load_text(path: str | Path, max_paragraph_chars: int = 400) -> dict:
     first = next((i for i, ln in enumerate(lines) if ln), None)
     if first is not None:
         head = lines[first].strip("#《》 ").strip()
-        if head and len(head) <= 30 and not re.search(r"[。，！？!?,.：:“”\"]", head) and not _CHAPTER.match(lines[first]):
+        if head and len(head) <= 30 and not re.search(r"[。，！？!?,.：:“”\"]", head) and not CHAPTER.match(lines[first]):
             title = head
             lines[first] = ""
 
@@ -51,7 +54,7 @@ def load_text(path: str | Path, max_paragraph_chars: int = 400) -> dict:
         mh = _MD_HEADING.match(ln)
         if mh:
             heading = mh.group(1).strip()
-        elif _CHAPTER.match(ln) and len(ln) <= 40:
+        elif CHAPTER.match(ln) and len(ln) <= 40:
             heading = ln.strip("# ").strip()
         if heading:
             flush()
@@ -69,6 +72,30 @@ def load_text(path: str | Path, max_paragraph_chars: int = 400) -> dict:
     if len(chapters) == 1 and chapters[0]["title"] != title:
         title = chapters[0]["title"]
     return {"title": title, "chapters": chapters, "paragraphs": paragraphs, "chars": sum(len(p["text"]) for p in paragraphs)}
+
+
+def chapter_sizes(doc: dict) -> list[dict]:
+    """The chapters with their number of characters."""
+    size = [0] * len(doc["chapters"])
+    for p in doc["paragraphs"]:
+        size[p["chapter"]] += len(p["text"])
+    return [dict(c, size=n) for c, n in zip(doc["chapters"], size)]
+
+
+def select_chapters(doc: dict, numbers: list[int]) -> dict:
+    """Only these chapters (1 = the first). Paragraphs are numbered from 1 again; every chapter keeps `no`, its place in the whole work,
+    and `source_start`, the number of its first paragraph there."""
+    wanted = {n - 1 for n in numbers}
+    kept = [p for p in doc["paragraphs"] if p["chapter"] in wanted]
+    new_index = {i: k for k, i in enumerate(sorted(wanted))}
+    paragraphs = [dict(p, idx=k, chapter=new_index[p["chapter"]]) for k, p in enumerate(kept, 1)]
+    chapters = []
+    for i in sorted(wanted):
+        ch = doc["chapters"][i]
+        start = 1 + sum(1 for p in kept if p["idx"] < ch["start"])
+        count = sum(1 for p in kept if p["chapter"] == i and p["idx"] >= ch["start"])
+        chapters.append({"title": ch["title"], "start": start, "end": max(start, start + count - 1), "no": i + 1, "source_start": ch["start"]})
+    return dict(doc, paragraphs=paragraphs, chapters=chapters, chars=sum(len(p["text"]) for p in paragraphs))
 
 
 def _split_long(text: str, limit: int) -> list[str]:

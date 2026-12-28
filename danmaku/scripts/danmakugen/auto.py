@@ -61,13 +61,17 @@ def generate(
     pack_size: int = 40,
     rewrite_rounds: int = 1,
     reuse: bool = True,
+    chapters: str | list | None = None,
+    pages: str | list | None = None,
     prepare_options: dict | None = None,
     export_options: dict | None = None,
     on_progress: Progress | None = None,
     existing: list[str | Path] | str | Path | None = None,
 ) -> GenerateResult:
-    """Generate danmaku for a video, novel (.txt/.md) or comic (folder/.cbz).
+    """Generate danmaku for a video, novel (.txt/.md/.epub) or comic (folder/.cbz/.pdf/.epub).
 
+    `chapters` ("3-5,8", "第12章-第15章") and `pages` ("10-24") take only a part of a long
+    novel or comic; every part gets a work folder of its own.
     `existing`: real danmaku files the work already has (gap-fill); pass
     `export_options={"emit": "merged"}` to export them together with the new ones."""
     say = on_progress or _noop
@@ -76,13 +80,16 @@ def generate(
 
     # 1. prepare (reused when the work folder already belongs to this source)
     src = Path(source).expanduser().resolve()
-    work = Path(work_dir).expanduser().resolve() if work_dir else prepare_mod.default_work_dir(src)
+    part = prepare_mod.choose(src, (prepare_options or {}).get("kind"), chapters, pages)
+    tag = part["tag"] if part else ""
+    work = Path(work_dir).expanduser().resolve() if work_dir else prepare_mod.default_work_dir(src, tag)
     old = work / "manifest.json"
-    if reuse and old.exists() and read_json(old).get("source") == str(src) and not prepare_options and not subs:
+    before = read_json(old) if old.exists() else {}
+    if reuse and before.get("source") == str(src) and before.get("part", "") == tag and not prepare_options and not subs:
         say("prepare", {"source": str(src), "reused": True})
     else:
         say("prepare", {"source": str(src)})
-        prepare_mod.prepare(src, work, title=title, subs=subs, asr=asr, **(prepare_options or {}))
+        prepare_mod.prepare(src, work, **{"title": title, "subs": subs, "asr": asr, "part": part, "force": before.get("part", "") != tag, **(prepare_options or {})})
         for f in (work / "scenes").glob("*.json"):
             f.unlink()
     manifest = read_json(work / "manifest.json")
