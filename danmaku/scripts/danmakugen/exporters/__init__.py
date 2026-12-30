@@ -6,10 +6,12 @@ import json
 import shutil
 from pathlib import Path
 
+from .. import media
 from ..imaging import find_cjk_font
 from ..util import DanmakuError, read_json, read_jsonl, write_json, write_jsonl
 from . import ass as ass_mod
-from . import bili_xml, html_report, shots as shots_mod, web
+from . import bili_xml, html_report, shots as shots_mod, video as video_mod, web
+from .video import VIDEO_FORMATS, parse_clip
 
 ALL_FORMATS = ("xml", "ass", "artplayer", "dplayer", "json", "shots", "wall", "gif", "html")
 DEFAULT_FORMATS = ("xml", "ass", "artplayer", "shots", "wall", "html")
@@ -20,7 +22,15 @@ def default_formats(kind: str) -> list[str]:
 
 
 def parse_formats(value: str | list[str] | None, kind: str) -> list[str]:
-    """`xml,html` = exactly these; `+gif` / `+gif,-ass` = the defaults plus / minus some; `all` = everything."""
+    """`xml,html` = exactly these; `+gif` / `+gif,-ass` = the defaults plus / minus some; `all` = everything
+    except the finished videos (mp4, overlay), which are slow and big and have to be named."""
+    fmts = _asked_formats(value, kind)
+    if kind != "video":
+        fmts = [f for f in fmts if f not in ("ass", "gif", *VIDEO_FORMATS)]
+    return fmts
+
+
+def _asked_formats(value: str | list[str] | None, kind: str) -> list[str]:
     if not value:
         items: list[str] = []
     elif isinstance(value, str):
@@ -40,21 +50,39 @@ def parse_formats(value: str | list[str] | None, kind: str) -> list[str]:
     else:
         fmts = [f.lstrip("+") for f in items if not f.startswith("-")]
     if "all" in fmts:
-        fmts = list(ALL_FORMATS)
-    bad = [f for f in fmts if f not in ALL_FORMATS]
+        fmts = list(ALL_FORMATS) + [f for f in fmts if f in VIDEO_FORMATS]
+    bad = [f for f in fmts if f not in ALL_FORMATS + VIDEO_FORMATS]
     if bad:
-        raise DanmakuError(f"未知导出格式：{', '.join(bad)}（可选 {', '.join(ALL_FORMATS)}, all）")
-    if kind != "video":
-        fmts = [f for f in fmts if f not in ("ass", "gif")]
+        raise DanmakuError(f"未知导出格式：{', '.join(bad)}（可选 {', '.join(ALL_FORMATS + VIDEO_FORMATS)}, all）")
     return fmts
+
+
+def video_request(formats: str | list[str] | None, clip, manifest: dict) -> tuple[list[str], tuple[float, float] | None, list[str]]:
+    """Which finished videos to make, of which part, and what to tell the user. Raises when nothing sensible can be done."""
+    kind = manifest["kind"]
+    videos = [f for f in VIDEO_FORMATS if f in _asked_formats(formats, kind)]
+    span = parse_clip(clip, manifest.get("duration"))
+    if kind != "video" and (videos or span):
+        what = "、".join(videos + (["--clip"] if span else []))
+        note = f"{what} 只用于视频，这部作品是{'漫画' if kind == 'comic' else '小说'}，没有视频可导"
+        if videos and not parse_formats(formats, kind):
+            raise DanmakuError(note + "。小说和漫画可以导出 json、shots、wall、html")
+        return [], None, [note]
+    if span and not videos:
+        return [], None, ["--clip 只影响 mp4 和 overlay，这次没有选这两种格式，没有用上。加上 --formats +mp4 再导一次"]
+    return videos, span, []
 
 
 def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir: str | Path | None = None,
            shots: int | None = None, font: str | None = None, gif_seconds: float = 6.0, ass_font: str = "Microsoft YaHei",
            ass_scale: float = 1.0, ass_area: float = 1.0, shot_times: list[float] | None = None,
-           gif_start: float | None = None, emit: str = "new") -> dict:
+           gif_start: float | None = None, emit: str = "new", clip: str | tuple[float, float] | None = None,
+           on_progress: video_mod.Progress | None = None) -> dict:
     """`emit`: "new" = only the generated comments; "merged" = the real comments
-    given to `plan --existing` plus the generated ones (written to out/merged/ by default)."""
+    given to `plan --existing` plus the generated ones (written to out/merged/ by default).
+    `clip` ("01:20-01:50" or (80, 110)): only this part of the video for mp4 and overlay.
+    `on_progress(stage, info)` is called while a video is encoded; stage is "mp4" or "overlay",
+    info has done and total (seconds of video), percent and eta (seconds left)."""
     work = Path(work)
     manifest = read_json(work / "manifest.json")
     scenes = read_json(work / "scenes.json")
@@ -75,17 +103,18 @@ def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir:
         raise DanmakuError("danmaku.jsonl 是空的")
     kind = manifest["kind"]
     fmts = parse_formats(formats, kind)
+    videos, span, notes = video_request(formats, clip, manifest)
     out = Path(out_dir) if out_dir else (work / "out" / "merged" if emit == "merged" else work / "out")
     out.mkdir(parents=True, exist_ok=True)
     font_path = font if font and Path(font).exists() else None  # None → pick bold/regular system fonts per use
     seed = int(plan_data.get("seed", 0))
     stem = _safe_stem(manifest.get("title") or "danmaku")
     files: dict[str, str] = {}
-    warnings: list[str] = []
+    warnings: list[str] = list(notes)
     if font and not font_path:
         warnings.append(f"字体文件不存在：{font}，改用系统字体")
-    if find_cjk_font(font_path) is None and any(f in fmts for f in ("shots", "wall", "gif")):
-        warnings.append("没找到中文字体，截图里的中文可能显示为方框；可用 --font 或环境变量 DANMAKU_FONT 指定")
+    if find_cjk_font(font_path) is None and any(f in fmts for f in ("shots", "wall", "gif", *VIDEO_FORMATS)):
+        warnings.append("没找到中文字体，截图和视频里的中文可能显示为方框或不显示；可用 --font 或环境变量 DANMAKU_FONT 指定")
 
     if emit == "merged":
         write_jsonl(out / "danmaku.jsonl", records)
@@ -97,9 +126,10 @@ def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir:
         sent = [int(r["sent"]) for r in real if isinstance(r.get("sent"), (int, float))]
         files["xml"] = str(bili_xml.write_bili_xml(records, out / f"{stem}.xml", seed=seed, chatid=ex_info.get("chatid", 0),
                                                    now=max(sent) if sent else None))
+    info = _picture(manifest) if "ass" in fmts or videos else {}
     if "ass" in fmts:
-        W, H = int(manifest.get("width") or 1920), int(manifest.get("height") or 1080)
-        p, n = ass_mod.write_ass(records, out / f"{stem}.danmaku.ass", width=W, height=H, font=ass_font, font_scale=ass_scale, area=ass_area)
+        p, n = ass_mod.write_ass(records, out / f"{stem}.danmaku.ass", width=info["width"], height=info["height"],
+                                 font=ass_font, font_scale=ass_scale, area=ass_area)
         files["ass"] = str(p)
         if n < len(records):
             warnings.append(f"ASS 里有 {len(records) - n} 条因为屏幕放不下被丢弃")
@@ -162,16 +192,39 @@ def export(work: str | Path, formats: str | list[str] | None = None, *, out_dir:
             stats = read_json(work / "qc.json").get("stats")
         report_path = _write_html(work, out, manifest, scenes, records, shot_list, wall_path, gif_path, stats)
         files["html"] = str(report_path)
-    tmp = work / "tmp"
-    if tmp.exists():
-        shutil.rmtree(tmp, ignore_errors=True)
     result = {"outDir": str(out), "count": len(records), "files": files, "warnings": warnings, "emit": emit}
     if real:
         n_real = sum(1 for r in records if r.get("source") == "existing")
         result["existing"] = n_real
         result["new"] = len(records) - n_real
     write_json(out / "export.json", result)
+    tmp = work / "tmp"
+    try:
+        for fmt in videos:  # last, because they take long: everything else is already there if this is interrupted
+            try:
+                if "stored" not in info:
+                    raise DanmakuError(f"找不到或打不开原视频 {manifest['source']}")
+                p, notes = video_mod.export_video(fmt, records, out, stem, source=manifest["source"], info=info, tmp_dir=tmp / "video",
+                                                  clip=span, font_path=font_path, font=ass_font, font_scale=ass_scale, area=ass_area,
+                                                  on_progress=on_progress)
+                files[fmt] = str(p)
+                warnings += notes
+            except Exception as e:  # like the screenshots: never at the cost of the other files
+                warnings.append(f"{fmt} 导出失败：{e}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if videos:
+        write_json(out / "export.json", result)
     return result
+
+
+def _picture(manifest: dict) -> dict:
+    """Size, frame rate and sound of the source video. Measured again because folders prepared before 0.5.0
+    have the size of a phone video lying on its side."""
+    try:
+        return media.probe(manifest["source"])
+    except DanmakuError:  # moved away since: the ASS file only needs the size
+        return {"width": int(manifest.get("width") or 1920), "height": int(manifest.get("height") or 1080)}
 
 
 def positions(manifest: dict) -> dict | None:

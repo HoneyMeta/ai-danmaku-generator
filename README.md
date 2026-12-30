@@ -33,7 +33,7 @@
 
 **AI 弹幕生成器（ai-danmaku-generator）** 是一个开源的弹幕生成工具，用大模型自动给视频生成 B 站风格的滚动弹幕，给小说生成段评，给漫画生成弹幕。把一段视频、一部小说或一册漫画交给它，它会先看懂剧情、找出名场面，再模拟一群性格各异的网友：笑点低的路人、毒舌的吐槽役、逢人就磕的 CP 粉、帮你捋剧情的课代表、刷屏复读的复读机……他们带着有烟火气的网名和当下的热梗，在名场面刷屏，在平淡处安静，在高能前提醒「前方高能」。
 
-它首先是一个 Agent Skill：在 Claude Code、Codex、OpenCode 里一句话就能用，不需要 API Key。它也是一个 Python 库：配上任意大模型的 Key，三行代码接进你自己的产品。输出 JSONL、B 站 XML、ASS 字幕、播放器 JSON，还有带弹幕的截图和一份 HTML 报告。
+它首先是一个 Agent Skill：在 Claude Code、Codex、OpenCode 里一句话就能用，不需要 API Key。它也是一个 Python 库：配上任意大模型的 Key，三行代码接进你自己的产品。输出 JSONL、B 站 XML、ASS 字幕、播放器 JSON，还有带弹幕的截图和一份 HTML 报告，也可以直接导出压好弹幕的 MP4。
 
 <p align="center">
   <img src="docs/images/video-wall.jpg" alt="Big Buck Bunny 配上弹幕后的截图墙" width="100%" />
@@ -63,7 +63,7 @@
 
 **拿来就能用：主流格式、截图和报告**
 
-B 站 XML 拖进弹弹play、PotPlayer 就能看。ASS 字幕挂上任何播放器都行，用 ffmpeg 还能直接压进视频。ArtPlayer、DPlayer 的弹幕数据可以直接接到网页播放器。另外会自动挑出名场面后一两秒、弹幕最满的瞬间合成截图，并生成一份 HTML 报告，带在线预览、密度曲线和逐段明细。
+B 站 XML 拖进弹弹play、PotPlayer 就能看。ASS 字幕挂上任何播放器都行。想直接发出去，就导出压好弹幕的 MP4；想自己剪，就导出透明背景、只有弹幕的视频，叠在原片上。ArtPlayer、DPlayer 的弹幕数据可以直接接到网页播放器。另外会自动挑出名场面后一两秒、弹幕最满的瞬间合成截图，并生成一份 HTML 报告，带在线预览、密度曲线和逐段明细。
 
 ## 我们在哪些地方做得不一样？
 
@@ -161,6 +161,7 @@ npx skills add HoneyMeta/ai-danmaku-generator
 - 「密度调到 dense / flood」：更热闹。数字也行，视频按每分钟条数算。
 - 「先采集一下最新的二次元热梗再生成」
 - 「导出一个 gif 动图」
+- 「把弹幕压进视频，只要 1 分 20 秒到 1 分 50 秒」
 - 「只要 B 站 XML」
 
 ### 长篇只做几章
@@ -176,6 +177,22 @@ danmaku prepare 漫画.pdf --pages 10-24
 - 每个部分有自己的工作目录，今天做前五章、明天接着做，互不影响。
 - 导出里的 `positions.json` 记着每一段、每一页在原作里的位置，方便把段评放回自己的网站或 App。
 - 一键命令同样支持：`danmaku run 小说.epub --chapters 1-3 --provider qwen --api-key sk-xxx`。
+
+### 导出成品视频
+
+```bash
+danmaku export "<工作目录>" --formats mp4                      # 压好弹幕的 MP4，整片
+danmaku export "<工作目录>" --formats mp4 --clip 01:20-01:50   # 只要这一段
+danmaku export "<工作目录>" --formats overlay                  # 只有弹幕、背景透明的 .mov，给剪辑软件用
+```
+
+- `mp4`：H.264，分辨率、帧率、时长和原视频一样，弹幕的位置和 ASS 文件一样。AAC、MP3 等常见格式的声音原样复制，其它转成 AAC。
+- `overlay`：ProRes 4444，带透明通道，叠在原视频上面一层用。透明通道是解码出来核对的，没有在剪映、Premiere、达芬奇里实际导入过。
+- 两种都要重新编码，慢、文件大，所以不在默认格式和 `all` 里，写出名字才导出。只用于视频。
+- mp4 只带画面和一条音轨，内嵌字幕轨和章节不带过去；HDR 视频没有做色调映射，颜色可能有变化。
+- 一键命令同样支持：`danmaku run demo.mp4 --provider qwen --api-key sk-xxx --formats +mp4 --clip 01:20-01:50`。
+
+更多说明见 [output_format.md](danmaku/references/output_format.md)。
 
 ### 给已有弹幕的作品补弹幕
 
@@ -265,7 +282,7 @@ flowchart LR
     D --> E[plan<br/>密度曲线·刷屏·预警<br/>人设·网名·意图·字数]
     E --> F[写弹幕<br/>每个网友一句话]
     F --> G[assemble<br/>质检·去重·返工]
-    G --> H[export<br/>XML·ASS·JSON<br/>截图·HTML 报告]
+    G --> H[export<br/>XML·ASS·JSON<br/>截图·HTML 报告·MP4]
 ```
 
 **理解**和**写弹幕**两步，在助手模式下由 AI 助手完成，在代码模式下由你配置的大模型完成。用的是同一份说明，所以两种模式出来的效果一致。其余步骤都是确定性的代码。
@@ -284,7 +301,7 @@ flowchart LR
 | **补弹幕** | `plan --existing` 读入作品已有的真实弹幕（B 站 XML / JSONL / ArtPlayer、DPlayer JSON），按目标曲线逐段补差额；可以回复真实弹幕；`export --emit merged` 合并导出 |
 | **质检** | 拦截书面腔、描述画面、复述剧情、AI 口癖、超长、没换掉的梗模板「XX」；附近重复弹幕去重（短句可以复读真实弹幕，长句和附近真实弹幕几乎一样才去掉）；没通过的自动生成返工包，或降级为规则弹幕 |
 | **自查** | `check` 对照真实弹幕或计划，逐项比较密度、长度、颜色、位置、重复率；`plan --style-from` 按真实弹幕的长度和颜色、位置比例规划 |
-| **导出** | JSONL、B 站 XML、ASS（按滚动轨道排布，互不遮挡，顶部弹幕和滚动弹幕互相避让，刷屏时放不下的自动省略，深色弹幕自动描白边）、ArtPlayer / DPlayer / 通用 JSON、截图（视频带播放器底栏，小说带段评面板）、截图墙、GIF、HTML 报告 |
+| **导出** | JSONL、B 站 XML、ASS（按滚动轨道排布，互不遮挡，顶部弹幕和滚动弹幕互相避让，刷屏时放不下的自动省略，深色弹幕自动描白边）、ArtPlayer / DPlayer / 通用 JSON、截图（视频带播放器底栏，小说带段评面板）、截图墙、GIF、HTML 报告；另有压好弹幕的 MP4 和透明背景的弹幕视频（ProRes 4444），可以只导一段 |
 | **调用** | Agent Skill（免 Key）、命令行 `danmaku run`、Python `generate()` 和分步 API；所有命令输出 JSON，方便助手和脚本衔接 |
 
 </details>
@@ -312,19 +329,20 @@ flowchart LR
 | 变量名 | 说明 |
 |---|---|
 | `DANMAKU_LLM_PROVIDER` / `API_KEY` / `BASE_URL` / `MODEL` / `VISION_MODEL` | 代码模式下的模型配置，也可以用各服务商自己的 Key 变量 |
-| `DANMAKU_FONT` | 截图用的中文字体文件路径，默认自动查找微软雅黑、苹方、思源黑体、文泉驿 |
+| `DANMAKU_FONT` | 截图和成品视频用的中文字体文件路径，默认自动查找微软雅黑、苹方、思源黑体、文泉驿 |
 | `DANMAKU_HOME` | 热梗缓存目录，默认 `~/.ai-danmaku-generator` |
+| `IMAGEIO_FFMPEG_EXE` | 改用自己的 ffmpeg，写它的完整路径。自带的那个缺少压制弹幕要用的部件时才需要 |
 
 </details>
 
 <details>
-<summary><b>最新版本 v0.4.0 更新摘要</b></summary>
+<summary><b>最新版本 v0.5.0 更新摘要</b></summary>
 
-- 小说可以直接用 EPUB：按书里的目录分章，封面、版权页、目录、注释号和注音自动跳过。
-- 漫画可以直接用 PDF 和图片版 EPUB，也可以是“作品 / 第 1 话 / 图片”这样分了子文件夹的。
-- 长篇可以只做几章或几页：`--chapters 第12章-第15章`、`--pages 10-24`，新增 `chapters` 命令看目录。
-- 导出多一个 `positions.json`，写明每一段、每一页在原作里的位置。
-- 上一版 v0.3.0：更新各家默认模型、`doctor --llm`。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 直接导出压好弹幕的 MP4：`--formats +mp4`。
+- 导出透明背景、只有弹幕的视频，给剪辑软件用：`--formats +overlay`。
+- 两种都可以只做一段：`--clip 01:20-01:50`。
+- 修复竖着拍的手机视频 ASS 宽高写反、弹幕变形的问题。
+- 上一版 v0.4.0：小说支持 EPUB，漫画支持 PDF 和图片版 EPUB，长篇可以只做几章或几页。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 </details>
 

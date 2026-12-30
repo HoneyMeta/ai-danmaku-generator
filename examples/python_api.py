@@ -29,7 +29,7 @@ def main() -> None:
         target,
         llm=llm,
         density="dense",                       # sparse / normal / dense / flood, or a number
-        formats="xml,ass,artplayer,shots,wall,html",
+        formats="xml,ass,artplayer,shots,wall,html",   # add mp4 for a video with the danmaku burned in (slow)
         on_progress=progress,
     )
     print(f"{len(result.danmaku)} 条弹幕 → {result.work_dir}")

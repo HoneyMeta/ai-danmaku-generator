@@ -18,7 +18,7 @@ from typing import Callable
 from . import assembler as assemble_mod
 from . import memes as memes_mod
 from . import planner, ingest as prepare_mod, prompts, scenes as scenes_mod
-from .exporters import export as export_mod
+from .exporters import export as export_mod, video_request
 from .llm import LLM, LLMConfig, LLMError, create
 from .util import DanmakuError, parse_json_loose, parse_jsonl_text, read_json, read_jsonl, write_json, write_jsonl
 
@@ -73,7 +73,9 @@ def generate(
     `chapters` ("3-5,8", "第12章-第15章") and `pages` ("10-24") take only a part of a long
     novel or comic; every part gets a work folder of its own.
     `existing`: real danmaku files the work already has (gap-fill); pass
-    `export_options={"emit": "merged"}` to export them together with the new ones."""
+    `export_options={"emit": "merged"}` to export them together with the new ones.
+    `formats="+mp4"` also burns the danmaku into the video, `"+overlay"` makes a transparent video of the
+    danmaku alone; `export_options={"clip": "01:20-01:50"}` takes only that part."""
     say = on_progress or _noop
     model = llm if isinstance(llm, LLM) else create(llm)
     warnings: list[str] = []
@@ -94,6 +96,7 @@ def generate(
             f.unlink()
     manifest = read_json(work / "manifest.json")
     kind = manifest["kind"]
+    video_request(formats, (export_options or {}).get("clip"), manifest)  # a wrong clip should fail before the model is paid
 
     # 2. understand
     vision = model.config.has_vision
@@ -158,7 +161,7 @@ def generate(
         warnings.append("已有的真实弹幕已经达到目标密度，没有新弹幕可导出；要导出真实弹幕用 export_options={'emit': 'merged'}")
         ex = {"files": {}, "warnings": []}
     else:
-        ex = export_mod(work, formats, **(export_options or {}))
+        ex = export_mod(work, formats, **{"on_progress": on_progress, **(export_options or {})})
     warnings += ex["warnings"]
     records = read_jsonl(work / "danmaku.jsonl")
     stats = dict(result["stats"], planned=pl["slots"], rejected=result["rejected"], ruleFallback=result["ruleFallback"])

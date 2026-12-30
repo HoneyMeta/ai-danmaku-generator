@@ -56,6 +56,7 @@ Outputs:
 - JSON for web players
 - screenshots with the comments drawn in
 - an HTML report
+- on request, an MP4 with the comments burned in
 
 <p align="center">
   <img src="docs/images/video-wall.jpg" alt="Big Buck Bunny with generated danmaku" width="100%" />
@@ -106,7 +107,8 @@ Give it the danmaku a video already has (Bilibili XML, ArtPlayer or DPlayer JSON
 **Ready to use**
 
 - **XML** drops straight into players such as DanDanPlay and PotPlayer.
-- **ASS** works in any player, and ffmpeg can burn it into the video.
+- **ASS** works in any player.
+- **Finished videos:** an MP4 with the comments burned in, ready to post, or a transparent video of the comments alone to lay over the original in an editor.
 - **ArtPlayer and DPlayer** JSON plugs into web players.
 - **Screenshots and report:** the second or two after each big moment, with the screen at its fullest, become screenshots, and the HTML report has a live preview, a density chart and a segment-by-segment table.
 
@@ -222,6 +224,20 @@ danmaku prepare comic.pdf --pages 10-24
 - `positions.json` in the output says where each paragraph and page is in the original, so that an app can put the comments back.
 - `danmaku run` takes the same options.
 
+### Export a finished video
+
+```bash
+danmaku export "<work dir>" --formats mp4                      # the whole video with the danmaku burned in
+danmaku export "<work dir>" --formats mp4 --clip 01:20-01:50   # only this part
+danmaku export "<work dir>" --formats overlay                  # danmaku alone on a transparent background, a .mov for editors
+```
+
+- `mp4` is H.264 with the resolution, frame rate and length of the original, and the comments sit where the ASS file puts them. Sound in AAC, MP3 and other common formats is copied; the rest becomes AAC.
+- `overlay` is ProRes 4444 with a straight alpha channel; put it on the track above the original. The alpha channel was checked by decoding it. Importing it into CapCut, Premiere or DaVinci Resolve has not been tested.
+- Both re-encode, so they are slow and the files are big. They are not part of the defaults or of `all`: name them to get them. They only apply to videos.
+- An MP4 gets the picture and one audio track; embedded subtitle tracks and chapters are left out. HDR video is not tone-mapped, so its colours may change.
+- The one-shot mode takes the same options: `danmaku run demo.mp4 --provider qwen --api-key sk-xxx --formats +mp4 --clip 01:20-01:50`.
+
 ### Fill the gaps in existing danmaku
 
 ```text
@@ -304,7 +320,7 @@ flowchart LR
     D --> E[plan<br/>density curve · floods · warnings<br/>persona · nickname · intent · length]
     E --> F[write<br/>one line per viewer]
     F --> G[assemble<br/>QC · dedupe · rewrite]
-    G --> H[export<br/>XML · ASS · JSON<br/>screenshots · HTML report]
+    G --> H[export<br/>XML · ASS · JSON<br/>screenshots · HTML report · MP4]
 ```
 
 Two steps are done by a model: **understand** and **write**. In agent mode your AI assistant does them; in library mode the LLM you configure does. Both read the same instructions, so the results match. Every other step is deterministic code.

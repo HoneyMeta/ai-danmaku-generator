@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .util import DanmakuError
+from .util import DanmakuError, fmt_time
 
 
 def _out(obj) -> None:
@@ -28,9 +28,13 @@ def _density(v: str):
 
 def _progress(stage: str, info: dict) -> None:
     labels = {"prepare": "准备素材", "understand": "理解作品", "meta": "整理作品信息", "scenes": "合并片段", "memes": "刷新热梗",
-              "plan": "规划弹幕", "fill": "写弹幕", "rewrite": "返工", "export": "导出", "done": "完成"}
+              "plan": "规划弹幕", "fill": "写弹幕", "rewrite": "返工", "export": "导出", "mp4": "压制 mp4", "overlay": "生成 overlay", "done": "完成"}
     extra = ""
-    if "total" in info:
+    if "percent" in info:
+        extra = f" {info['percent']}%（{fmt_time(info['done'])} / {fmt_time(info['total'])}）"
+        if info.get("eta"):
+            extra += f"，大约还要 {fmt_time(info['eta'])}"
+    elif "total" in info:
         extra = f" {info.get('done', 0)}/{info['total']}"
     elif info.get("reused"):
         extra = "（沿用已有工作目录）"
@@ -52,6 +56,15 @@ def cmd_doctor(a) -> dict:
     except DanmakuError as e:
         out["ffmpeg"] = None
         out["ffmpegHint"] = str(e)
+    if out["ffmpeg"]:
+        from .exporters.video import NEEDS
+        for fmt, needs in NEEDS.items():
+            try:
+                media.ffmpeg_with(*needs)
+                out[fmt] = True
+            except DanmakuError as e:
+                out[fmt] = False
+                out[f"{fmt}Hint"] = str(e)
     out["cjkFont"] = find_cjk_font(a.font)
     for mod, key in (("PIL", "pillow"), ("imageio_ffmpeg", "imageioFfmpeg"), ("pypdfium2", "pypdfium2"), ("faster_whisper", "fasterWhisper"), ("anthropic", "anthropic")):
         try:
@@ -165,7 +178,7 @@ def cmd_export(a) -> dict:
     shot_times = [parse_time(x) for x in a.shot_times.split(",") if x.strip()] if a.shot_times else None
     gif_start = parse_time(a.gif_start) if a.gif_start else None
     return export(a.work, a.formats, out_dir=a.out, shots=a.shots, font=a.font, gif_seconds=a.gif_seconds,
-                  shot_times=shot_times, gif_start=gif_start, emit=a.emit)
+                  shot_times=shot_times, gif_start=gif_start, emit=a.emit, clip=a.clip, on_progress=_progress)
 
 
 def cmd_status(a) -> dict:
@@ -222,7 +235,7 @@ def cmd_run(a) -> dict:
     res = generate(a.input, llm=cfg, work_dir=a.out, density=_density(a.density), formats=a.formats, seed=a.seed, title=a.title,
                    subs=a.subs, asr=a.asr, refresh_memes=(False if a.no_memes else (True if a.refresh_memes else "auto")),
                    hot_url=a.hot_url, chapters=a.chapters, pages=a.pages, fresh_memes=a.memes_file, fresh_ratio=a.fresh_ratio, reuse=not a.fresh_run,
-                   existing=a.existing or None, export_options={"emit": a.emit}, on_progress=_progress)
+                   existing=a.existing or None, export_options={"emit": a.emit, "clip": a.clip}, on_progress=_progress)
     return res.to_dict()
 
 
@@ -324,11 +337,14 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("work")
     ex.add_argument("--formats", help="默认 视频=xml,ass,artplayer,shots,wall,html；小说/漫画=json,shots,wall,html。"
                                       "写 xml,html 只导这几种；写 +gif 或 +gif,-ass 在默认基础上增减；写 all 全部导出"
-                                      "（可选 xml,ass,artplayer,dplayer,json,shots,wall,gif,html）")
+                                      "（可选 xml,ass,artplayer,dplayer,json,shots,wall,gif,html）。"
+                                      "视频还可以加 +mp4（压好弹幕的成品视频）和 +overlay（透明背景、只有弹幕的 .mov，给剪辑软件用），"
+                                      "这两种慢、文件大，不在默认和 all 里")
     ex.add_argument("--out", help="输出目录（默认 <工作目录>/out）")
     ex.add_argument("--shots", type=int, help="截图张数（默认 视频 9、漫画 6、小说 3）")
     ex.add_argument("--shot-times", help="视频截图时间点，逗号分隔，如 01:23,02:45,130（不给就自动挑爆点后的热闹时刻）")
-    ex.add_argument("--font", help="截图用的字体文件（默认自动找系统中文字体，也可设环境变量 DANMAKU_FONT）")
+    ex.add_argument("--clip", metavar="开始-结束", help="mp4 和 overlay 只做这一段，如 01:20-01:50；01:20- 表示一直到结尾")
+    ex.add_argument("--font", help="截图、mp4 和 overlay 用的字体文件（默认自动找系统中文字体，也可设环境变量 DANMAKU_FONT）")
     ex.add_argument("--gif-seconds", type=float, default=6.0, help="GIF 预览时长，秒（默认 6）")
     ex.add_argument("--gif-start", help="GIF 起点，如 03:58（不给就自动挑最热闹的一段）")
     ex.add_argument("--emit", choices=["new", "merged"], default="new",
@@ -357,7 +373,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--subs", help="字幕文件")
     r.add_argument("--asr", action="store_true", help="没有字幕时用 faster-whisper 识别语音")
     r.add_argument("--density", default="normal", help="sparse / normal / dense / flood 或数字")
-    r.add_argument("--formats", help="同 export --formats，如 +gif 或 all")
+    r.add_argument("--formats", help="同 export --formats，如 +gif、+mp4 或 all")
+    r.add_argument("--clip", metavar="开始-结束", help="同 export --clip")
     r.add_argument("--seed", type=int, help="随机种子")
     r.add_argument("--fresh-ratio", type=float, default=0.12, help="新梗最多占内容弹幕的比例")
     r.add_argument("--refresh-memes", action="store_true", help="强制先让模型整理一轮新梗")

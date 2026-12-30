@@ -1,5 +1,5 @@
 """ASS subtitles with moving danmaku: play in any player (mpv, PotPlayer, VLC,
-IINA, MPC-HC) next to the video, or burn in with ffmpeg."""
+IINA, MPC-HC) next to the video. video.py burns the same file into the picture."""
 
 from __future__ import annotations
 
@@ -29,7 +29,8 @@ def _esc(text: str) -> str:
 
 def write_ass(records: list[dict], path: str | Path, *, width: int = 1920, height: int = 1080, font: str = "Microsoft YaHei",
               font_scale: float = 1.0, scroll_dur: float = 8.0, fixed_dur: float = 4.0, opacity: float = 0.85, area: float = 1.0,
-              overlap: str = "drop") -> tuple[Path, int]:  # like a player's 防遮挡: what can't be read is left out
+              overlap: str = "drop",  # like a player's 防遮挡: what can't be read is left out
+              matrix: str = "TV.709") -> tuple[Path, int]:
     font_px = max(12, round(height / 20 * font_scale))
     placed = layout(records, width, height, font_px, scroll_dur=scroll_dur, fixed_dur=fixed_dur, area=area, overlap=overlap)
     alpha = f"{int(round((1 - opacity) * 255)):02X}"
@@ -43,7 +44,7 @@ Aspect Ratio: {width}:{height}
 Collisions: Normal
 WrapStyle: 2
 ScaledBorderAndShadow: yes
-YCbCr Matrix: TV.709
+YCbCr Matrix: {matrix}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding

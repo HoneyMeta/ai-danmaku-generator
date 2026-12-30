@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import struct
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -68,6 +69,39 @@ def find_regular_font(explicit: str | None = None) -> str | None:
         if Path(p).exists():
             return p
     return find_cjk_font(None)
+
+
+def font_family(path: str | Path) -> str | None:
+    """The family name libass finds this font file under: the Windows names in its name table
+    (of a collection such as Noto Sans CJK, the simplified Chinese face)."""
+    names: list[str] = []
+    try:
+        with open(path, "rb") as f:
+            faces = [0]
+            if f.read(4) == b"ttcf":
+                _, count = struct.unpack(">II", f.read(8))
+                faces = list(struct.unpack(f">{count}I", f.read(4 * count)))
+            for face in faces:
+                f.seek(face)
+                tables = [struct.unpack(">4sIII", f.read(16)) for _ in range(struct.unpack(">4xH6x", f.read(12))[0])]
+                at, size = next((off, size) for tag, _, off, size in tables if tag == b"name")
+                f.seek(at)
+                table = f.read(size)
+                count, strings = struct.unpack(">2xHH", table[:6])
+                found = []
+                for i in range(count):
+                    platform, _, lang, name_id, size, pos = struct.unpack_from(">6H", table, 6 + 12 * i)
+                    if platform == 3 and name_id == 1:
+                        found.append((lang != 0x409, table[strings + pos:strings + pos + size].decode("utf-16-be")))
+                names += [name for _, name in sorted(found)[:1]]  # English if there is one
+    except (OSError, struct.error, StopIteration, UnicodeDecodeError):
+        pass
+    if names:
+        return next((n for n in names if n.endswith(" SC")), names[0])
+    try:
+        return ImageFont.truetype(str(path), size=20).getname()[0]
+    except OSError:
+        return None
 
 
 @lru_cache(maxsize=64)

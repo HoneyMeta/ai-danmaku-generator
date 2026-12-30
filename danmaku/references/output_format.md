@@ -6,7 +6,9 @@
 |---|---|
 | `danmaku.jsonl` | 主输出，一行一条，字段最全 |
 | `<标题>.xml` | B 站格式弹幕，弹弹play、NipaPlay、PotPlayer 插件、DanmakuFactory、Danmaku Anywhere 等都能直接加载 |
-| `<标题>.danmaku.ass` | ASS 字幕，滚动弹幕已排好轨道，任何播放器挂上就能看，也能用 ffmpeg 压进视频 |
+| `<标题>.danmaku.ass` | ASS 字幕，滚动弹幕已排好轨道，任何播放器挂上就能看 |
+| `<标题>.with-danmaku.mp4` | 压好弹幕的成品视频（`--formats +mp4`），见下文 |
+| `<标题>.overlay.mov` | 透明背景、只有弹幕的视频，给剪辑软件用（`--formats +overlay`），见下文 |
 | `artplayer.json` | ArtPlayer `artplayer-plugin-danmuku` 的 `danmuku` 数据 |
 | `dplayer.json` | DPlayer 弹幕接口 v3 的返回格式 |
 | `danmaku.json` | 简单数组，自己写前端时用 |
@@ -65,10 +67,32 @@
 
 `--emit new`（默认）只有新弹幕，没有任何真实弹幕。
 
-## 压进视频
+## 成品视频：mp4 和 overlay
 
 ```bash
-ffmpeg -i input.mp4 -vf "ass=out/标题.danmaku.ass" -c:a copy output.mp4
+python scripts/danmaku.py export "<工作目录>" --formats mp4                       # 只导出成品视频，不重做别的
+python scripts/danmaku.py export "<工作目录>" --formats mp4 --clip 01:20-01:50    # 只要这一段
+python scripts/danmaku.py export "<工作目录>" --formats overlay                   # 只有弹幕，背景透明
 ```
 
-Windows 路径里的盘符冒号要转义，比如 `ass='F\:/video/out/标题.danmaku.ass'`。
+两种都只用于视频，都要整段重新编码，慢、文件大，所以不在默认格式和 `all` 里。画的就是 ASS 文件里的弹幕：同样的排版，放不下的同样不显示。
+
+| | `mp4` | `overlay` |
+|---|---|---|
+| 编码 | H.264（CRF 18，yuv420p，faststart） | ProRes 4444，带透明通道（直通 alpha，不是预乘） |
+| 画面 | 分辨率、帧率、时长和原视频一样；竖拍的视频会转正；宽高是奇数时裁掉一个像素 | 和原视频显示出来的尺寸一样，像素是正方形 |
+| 帧率 | 可变帧率的视频保持可变，不补帧也不丢帧 | 固定帧率；原视频是可变帧率时，取它的基准帧率 |
+| 声音 | AAC、MP3、AC-3、E-AC-3、ALAC 原样复制，其它转 AAC；用了 `--clip` 时一律转 AAC，切点才准 | 没有声音 |
+
+- `--clip 开始-结束`：文件名会带上时间，如 `标题.with-danmaku.01m20s-01m50s.mp4`。`01:20-` 表示一直到结尾。
+- 只带一条音轨（默认的那条），内嵌字幕轨和章节不带过去。
+- HDR 视频压成 8 位 H.264，没有做色调映射，颜色可能和原视频不一样，导出时会有提示。
+- 弹幕跟着原视频的帧走，10 帧、15 帧的视频里弹幕滚动会显得不够顺。
+- 文件大小：1080p、30 帧的 `overlay` 实测，`dense` 密度一分钟约 200 MB，`flood` 约 320 MB。`mp4` 按画质编码，可能比原视频大。
+- 编码时文件名是 `….part`，完成后才改成正式名字。失败时 `warnings` 里写着原因，其它文件照常导出。
+- 字体：用 `--font` 或环境变量 `DANMAKU_FONT` 指定的字体文件，没有指定就用截图同款的系统中文字体。ASS 文件里写的一直是微软雅黑。
+- 字的大小跟 ASS 文件一致，比截图里的小一些。在 Python 里可以用 `export(work, "mp4", ass_scale=1.3)` 调大。
+- `overlay` 在剪辑软件里放在原视频上面一层、从 0 秒开始对齐。透明通道是解码出来核对的，没有在剪映、Premiere、达芬奇里实际导入过。
+- 不能用时，`doctor` 的输出里 `mp4` 或 `overlay` 是 false，旁边写着缺什么。
+
+想自己用 ffmpeg 压，就在放 ASS 文件的文件夹里运行 `ffmpeg -i 原视频 -vf "ass=标题.danmaku.ass" -c:a copy 输出.mp4`。

@@ -1,6 +1,6 @@
 ---
 name: danmaku
-description: 给视频、小说、漫画生成以假乱真的弹幕（B站风格滚动评论 / 段评）：抽帧理解剧情，模拟各类网友（课代表、吐槽役、CP粉、复读机、玩梗人……）配上网名和热梗，导出 JSONL、B站 XML、ASS 字幕、播放器 JSON、带弹幕的截图和 HTML 报告。Use when the user asks to 生成弹幕 / 加弹幕 / 做弹幕 / 补弹幕 / 弹幕生成 / 给视频配弹幕 / 给小说加段评 / 漫画弹幕 / danmaku / bullet comments / bilibili-style comments for a video (.mp4 .mkv .mov …), a novel (.txt .md .epub) or a comic (image folder, .cbz, .pdf, .epub).
+description: 给视频、小说、漫画生成以假乱真的弹幕（B站风格滚动评论 / 段评）：抽帧理解剧情，模拟各类网友（课代表、吐槽役、CP粉、复读机、玩梗人……）配上网名和热梗，导出 JSONL、B站 XML、ASS 字幕、播放器 JSON、带弹幕的截图和 HTML 报告，也能直接导出压好弹幕的 MP4。Use when the user asks to 生成弹幕 / 加弹幕 / 做弹幕 / 补弹幕 / 弹幕生成 / 给视频配弹幕 / 把弹幕压进视频 / 给小说加段评 / 漫画弹幕 / danmaku / bullet comments / bilibili-style comments for a video (.mp4 .mkv .mov …), a novel (.txt .md .epub) or a comic (image folder, .cbz, .pdf, .epub).
 license: MIT
 compatibility: Python 3.10+，依赖 Pillow 与 imageio-ffmpeg（自带 ffmpeg），漫画是 PDF 时再装 pypdfium2。助手需要能看图片（理解视频画面和漫画）。Claude Code、Codex、OpenCode 等能运行命令的助手均可使用。
 ---
@@ -153,15 +153,27 @@ python scripts/danmaku.py export "<工作目录>" [--formats +gif]
 - `--shots 12`：截图张数（默认视频 9、漫画 6、小说 3）。视频截图会自动挑爆点后一两秒、弹幕最满的时刻。
 - `--shot-times 01:23,02:45`：自己指定视频截图时间点。
 - `--gif-start 03:58 --gif-seconds 6`：自己指定 GIF 片段。
-- `--font <字体文件>`：截图里的中文显示成方框时用。
+- `--font <字体文件>`：截图或成品视频里的中文显示成方框时用。
 - `--emit merged`（补弹幕时）：导出真实弹幕加新弹幕，默认放在 `out/merged/`；真实弹幕在 XML 里原样保留。默认 `--emit new` 只导出新弹幕。用户要「合并后的」「一份完整的」就用 merged。
+
+**成品视频**（只有视频作品能用）：用户想要能直接发出去的视频，用 `mp4`；要自己剪辑，用 `overlay`（透明背景、只有弹幕的 `.mov`，叠在原视频上面）。
+
+```bash
+python scripts/danmaku.py export "<工作目录>" --formats mp4 --clip 01:20-01:50
+```
+
+- 这两种都要重新编码，慢、文件大，不在默认格式和 `all` 里。用户没提成品视频时不要自己加，导出后问一句要不要即可。
+- 先按默认格式导出，再单独跑一次 `--formats mp4`，不用重做截图和报告。
+- 长视频先用 `--clip` 挑名场面做 30 秒给用户看，满意了再压整片。整片放到后台跑，进度在 stderr 里。
+- 看一眼 `warnings`：压制失败的原因、HDR 颜色提示都在里面。
+- 细节和限制见 `references/output_format.md`。
 
 完成后告诉用户：
 
 - 弹幕条数和输出目录。
 - 截图墙或一两张截图：用看图工具打开 `out/wall.jpg` 看一眼，确认效果。
 - 报告路径 `out/report.html`。
-- 怎么用：XML 拖进弹弹play / PotPlayer；ASS 直接挂载；要压进视频用 `references/output_format.md` 里的 ffmpeg 命令。
+- 怎么用：XML 拖进弹弹play / PotPlayer；ASS 直接挂载；要一个压好弹幕的视频，就再导出 `mp4`。
 
 ### 8. 自查（可选）
 
