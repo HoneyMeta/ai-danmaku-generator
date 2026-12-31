@@ -422,10 +422,10 @@ def test_a_part_of_a_novel_keeps_its_language(tmp_path):
 def test_later_steps_follow_the_plan(code, tmp_path):
     work = ready_novel(code, tmp_path)
     planner.plan(work, density=5, seed=3)
-    pack = next((work / "fill").glob("pack-*.md")).read_text(encoding="utf-8")
+    pack = min((work / "fill").glob("pack-*.md")).read_text(encoding="utf-8")
     assert not (HAN if code == "en" else SIMPLIFIED).search(pack)
     ids = fill(work, code)
-    first = next((work / "fill").glob("pack-*.jsonl"))
+    first = min((work / "fill").glob("pack-*.jsonl"))
     recs = read_jsonl(first)
     recs[0]["text"], recs[1]["text"] = BAD[code][1], ""
     first.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in recs), encoding="utf-8")

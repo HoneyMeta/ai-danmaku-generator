@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import glob
 import re
 from pathlib import Path
 
@@ -137,7 +138,7 @@ def find_sidecar(video: str | Path, lang: str | Lang = "zh") -> Path | None:
         exact = v.with_suffix(ext)
         if exact.exists():
             cands.append(exact)
-    for f in v.parent.glob(v.stem + ".*"):
+    for f in sorted(v.parent.glob(glob.escape(v.stem) + ".*")):  # names such as "[Group] Title 01"; the same choice on every system
         if f.suffix.lower() in SUB_EXTS and f not in cands:
             cands.append(f)
 

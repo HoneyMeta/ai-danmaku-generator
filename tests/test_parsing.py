@@ -55,6 +55,13 @@ def test_sidecar_prefers_chinese(tmp_path):
     assert subtitles.find_sidecar(v).name == "movie.zh.srt"
 
 
+def test_sidecar_of_a_name_with_brackets(tmp_path):
+    v = tmp_path / "[Group] Title [01].mp4"
+    for name in (v.name, "[Group] Title [01].zh.srt", "[Group] Title [01].ass", "G Title 0.zh.srt"):
+        (tmp_path / name).write_text("", encoding="utf-8")
+    assert subtitles.find_sidecar(v).name == "[Group] Title [01].zh.srt"
+
+
 def test_novel_chapters_and_paragraphs(novel):
     doc = textsrc.load_text(novel)
     assert [c["title"] for c in doc["chapters"]] == ["第一章 差评是会要命的", "第二章 雷劫里的麻辣香锅"]
