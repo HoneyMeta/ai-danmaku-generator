@@ -66,6 +66,8 @@ def cmd_doctor(a) -> dict:
                 out[fmt] = False
                 out[f"{fmt}Hint"] = str(e)
     out["cjkFont"] = find_cjk_font(a.font)
+    if not a.font:
+        out["japaneseFont"] = find_cjk_font(lang="ja")
     for mod, key in (("PIL", "pillow"), ("imageio_ffmpeg", "imageioFfmpeg"), ("pypdfium2", "pypdfium2"), ("faster_whisper", "fasterWhisper"), ("anthropic", "anthropic")):
         try:
             m = __import__(mod)
@@ -94,7 +96,7 @@ def cmd_doctor(a) -> dict:
 
 def cmd_chapters(a) -> dict:
     from .ingest import contents
-    whole = contents(a.input, a.kind)
+    whole = contents(a.input, a.kind, a.lang or "zh")
     unit = "字" if whole["kind"] == "text" else "页"
     rows = [f"{n} {c['title']}（{c['size']} {unit}）" for n, c in enumerate(whole["chapters"], 1)]
     out = {"kind": whole["kind"], "title": whole["title"], "total": f"{whole['total']} {unit}", "count": len(rows)}
@@ -118,7 +120,7 @@ def cmd_prepare(a) -> dict:
     from .ingest import prepare
     return prepare(a.input, a.out, kind=a.kind, title=a.title, interval=a.interval, frames=a.frames, subs=a.subs,
                    asr=a.asr, asr_model=a.asr_model, pack_sheets=a.pack_sheets, pack_chars=a.pack_chars,
-                   pack_pages=a.pack_pages, chapters=a.chapters, pages=a.pages, force=a.force)
+                   pack_pages=a.pack_pages, chapters=a.chapters, pages=a.pages, force=a.force, lang=a.lang)
 
 
 def cmd_scenes(a) -> dict:
@@ -128,24 +130,28 @@ def cmd_scenes(a) -> dict:
 
 def cmd_memes(a) -> dict:
     from . import memes
+    from .lang import folder_lang, get_lang, store_lang
     work = getattr(a, "work", None)
+    lang = get_lang(a.lang) if a.lang else folder_lang(work)
     if a.action == "stats":
-        lib = memes.load_library(work)
-        fresh = memes.load_fresh(work)
+        lib = memes.load_library(work, lang=lang)
+        fresh = memes.load_fresh(work, lang=lang)
         out = memes.stats(lib)
+        out["circles"] = dict(zip(lang.circle_names(out["circles"]), out["circles"].values()))
         out["freshNewest"] = max((m.get("collected_at", "") for m in fresh), default=None)
-        out["cache"] = str(memes.cache_file())
-        return out
+        out["cache"] = str(memes.cache_file(lang))
+        return store_lang(out, lang)
     if a.action == "search":
-        return {"hits": memes.search(memes.load_library(work), a.query, a.limit)}
+        return {"hits": memes.search(memes.load_library(work, lang=lang), a.query, a.limit)}
     if a.action == "list":
-        lib = memes.load_fresh(work) if a.fresh else memes.load_library(work)
-        return {"total": len(lib), "memes": [{"text": m["text"], "meaning": m["meaning"], "freshness": m["freshness"], "circles": m["circles"]} for m in lib[: a.limit]]}
+        lib = memes.load_fresh(work, lang=lang) if a.fresh else memes.load_library(work, lang=lang)
+        return {"total": len(lib), "memes": [{"text": m["text"], "meaning": m["meaning"], "freshness": m["freshness"], "circles": lang.circle_names(m["circles"])}
+                                             for m in lib[: a.limit]]}
     if a.action == "add":
         from .util import parse_jsonl_text
         raw = Path(a.file).read_text(encoding="utf-8-sig") if a.file else sys.stdin.read()
         recs, errs = parse_jsonl_text(raw)
-        res = memes.add_fresh(recs, work, to_cache=not a.no_cache)
+        res = memes.add_fresh(recs, work, to_cache=not a.no_cache, lang=lang)
         res["parseErrors"] = errs[:10]
         return res
     raise DanmakuError(f"未知操作：{a.action}")
@@ -156,10 +162,11 @@ def cmd_plan(a) -> dict:
     share = 0.0 if a.rules_only else a.llm_share
     style = None
     if a.style_from:
+        from .lang import folder_lang
         from .stats import style_from
-        style = style_from(a.style_from)
+        style = style_from(a.style_from, a.lang or folder_lang(a.work))
     return plan(a.work, density=_density(a.density), seed=a.seed, llm_share=share, fresh_ratio=a.fresh_ratio, pack_size=a.pack_size,
-                existing=a.existing or None, style=style)
+                existing=a.existing or None, style=style, lang=a.lang)
 
 
 def cmd_check(a) -> dict:
@@ -193,6 +200,8 @@ def cmd_status(a) -> dict:
                 "meta": (work / "scenes" / "meta.json").exists(), "scenes": (work / "scenes.json").exists(),
                 "plan": (work / "plan.json").exists(), "danmaku": (work / "danmaku.jsonl").exists(),
                 "exported": (work / "out" / "export.json").exists()}
+    if man.get("lang"):
+        st["lang"] = man["lang"]
     if st["plan"]:
         pl = read_json(work / "plan.json")
         if pl.get("existing"):
@@ -235,7 +244,7 @@ def cmd_run(a) -> dict:
     res = generate(a.input, llm=cfg, work_dir=a.out, density=_density(a.density), formats=a.formats, seed=a.seed, title=a.title,
                    subs=a.subs, asr=a.asr, refresh_memes=(False if a.no_memes else (True if a.refresh_memes else "auto")),
                    hot_url=a.hot_url, chapters=a.chapters, pages=a.pages, fresh_memes=a.memes_file, fresh_ratio=a.fresh_ratio, reuse=not a.fresh_run,
-                   existing=a.existing or None, export_options={"emit": a.emit, "clip": a.clip}, on_progress=_progress)
+                   existing=a.existing or None, export_options={"emit": a.emit, "clip": a.clip}, lang=a.lang, on_progress=_progress)
     return res.to_dict()
 
 
@@ -255,6 +264,10 @@ def _add_part_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--pages", help="漫画：只做这几页，如 10-24")
 
 
+def _add_lang(p: argparse.ArgumentParser, more: str) -> None:
+    p.add_argument("--lang", help="弹幕用什么语言写：zh 中文 / en 英文 / ja 日文。" + more)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="danmaku", description="给视频、小说、漫画生成弹幕")
     p.add_argument("--version", action="version", version=__version__)
@@ -271,11 +284,13 @@ def build_parser() -> argparse.ArgumentParser:
     ch.add_argument("--kind", choices=["text", "comic"])
     ch.add_argument("--find", help="只列标题里有这些字的章节")
     ch.add_argument("--limit", type=int, default=300, help="最多列多少章（默认 300，0 = 全部）")
+    _add_lang(ch, "和 prepare 用同一个，英文、日文小说的章节标题才认得全")
     ch.set_defaults(fn=cmd_chapters)
 
     pr = sub.add_parser("prepare", help="抽帧/切分，生成理解包")
     pr.add_argument("input", help="视频文件，小说 .txt/.md/.epub，或漫画图片文件夹/.cbz/.zip/.pdf/.epub")
     _add_part_args(pr)
+    _add_lang(pr, "默认 zh；工作目录会记住，后面的命令不用再写")
     pr.add_argument("--out", help="工作目录（默认放在输入旁边：<名字>.danmaku）")
     pr.add_argument("--kind", choices=["video", "text", "comic"])
     pr.add_argument("--title", help="作品名（默认取文件名；文件名是乱码或编号时建议给）")
@@ -285,7 +300,7 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--asr", action="store_true", help="没有字幕时用 faster-whisper 识别语音")
     pr.add_argument("--asr-model", default="small", help="faster-whisper 模型（默认 small）")
     pr.add_argument("--pack-sheets", type=int, default=4, help="视频：每个理解包几张联系表（默认 4）")
-    pr.add_argument("--pack-chars", type=int, default=5000, help="小说：每个理解包多少字（默认 5000）")
+    pr.add_argument("--pack-chars", type=int, help="小说：每个理解包多少字（默认 5000，--lang en 时 14000 个字母）")
     pr.add_argument("--pack-pages", type=int, default=6, help="漫画：每个理解包几页（默认 6）")
     pr.add_argument("--force", action="store_true", help="重新抽帧")
     pr.set_defaults(fn=cmd_prepare)
@@ -311,6 +326,8 @@ def build_parser() -> argparse.ArgumentParser:
     m4.add_argument("work", nargs="?")
     m4.add_argument("--file", help="JSONL 文件；不给则从标准输入读")
     m4.add_argument("--no-cache", action="store_true", help="只写进工作目录，不写全局缓存")
+    for m in (m1, m2, m3, m4):
+        _add_lang(m, "默认跟工作目录，没给工作目录就是 zh")
     me.set_defaults(fn=cmd_memes)
 
     pl = sub.add_parser("plan", help="规划弹幕（时间、人、意图），生成填写包")
@@ -325,6 +342,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="补弹幕：作品已有的真实弹幕（B 站 XML / 本工具的 JSONL / ArtPlayer、DPlayer 的 JSON），可以给多次。"
                          "真实弹幕算进密度，只补和目标曲线的差额")
     pl.add_argument("--style-from", metavar="FILE", help="从一份真实弹幕里量出长度、彩色、顶部/底部、小字号的比例，按它来规划")
+    _add_lang(pl, "默认用 prepare 时选的；在这里给就是换一种语言重新规划，理解结果不用重写")
     pl.set_defaults(fn=cmd_plan)
 
     asm = sub.add_parser("assemble", help="合并、质检，输出 danmaku.jsonl")
@@ -365,6 +383,7 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("run", help="用 LLM API 一键生成（代码/命令行模式）")
     r.add_argument("input", help="视频、小说或漫画")
     _add_part_args(r)
+    _add_lang(r, "默认 zh")
     _add_llm_args(r)
     r.add_argument("--concurrency", type=int, help="并发请求数（默认 4）")
     r.add_argument("--temperature", type=float, help="写弹幕的温度（默认 0.9）")

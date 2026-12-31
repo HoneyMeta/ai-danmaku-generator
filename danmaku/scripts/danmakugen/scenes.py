@@ -6,9 +6,11 @@ Output:  scenes.json  {"meta": {...}, "segments": [...]} with numeric positions.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from .ingest import BEAT_TYPES, MOODS
+from .lang import get_lang
 from .util import DanmakuError, fmt_pos, parse_json_loose, parse_time, read_json, write_json
 
 CIRCLES = ["通用", "二次元", "游戏", "影视", "鬼畜", "体育", "科技", "生活", "音乐", "小说", "美食"]
@@ -33,7 +35,7 @@ def _norm_mood(v, allowed) -> str:
 def _pos(v, unit: str) -> float:
     if unit == "s":
         return round(parse_time(v), 3)
-    s = str(v).strip().upper().lstrip("P").replace("第", "").replace("页", "")
+    s = re.sub(r"第|页|ページ|PAGE|^P\.?", "", str(v).strip().upper())  # P12, 第3页, page 3, 3ページ
     return float(int(float(s)))
 
 
@@ -165,7 +167,8 @@ def normalize_meta(meta: dict, manifest: dict) -> dict:
             if isinstance(nicks, str):
                 nicks = [nicks]
             chars.append({"name": str(c["name"]), "nicks": [str(n) for n in nicks], "desc": str(c.get("desc", ""))})
-    circles = [c for c in (meta.get("circles") or []) if c in CIRCLES] or ["通用"]
+    lang = get_lang(manifest.get("lang"))
+    circles = [c for c in map(lang.circle_id, meta.get("circles") or []) if c in CIRCLES] or ["通用"]
     out = {
         "title": str(meta.get("title") or manifest.get("title") or ""),
         "genre": str(meta.get("genre", "")),
@@ -178,8 +181,8 @@ def normalize_meta(meta: dict, manifest: dict) -> dict:
     # optional, unknown when missing: "" = original work, a name = adapted from it
     if "source_material" in meta:
         sm = meta.get("source_material")
-        out["source_material"] = "" if sm in (None, False, "", "无", "原创", "none", "original") else str(sm)
+        out["source_material"] = "" if sm in (None, False, "", "无", "原创", "none", "original", "なし", "オリジナル") else str(sm)
     if "romance" in meta:
         r = meta.get("romance")
-        out["romance"] = r if isinstance(r, bool) else str(r).strip().lower() in ("true", "yes", "1", "有", "是")
+        out["romance"] = r if isinstance(r, bool) else str(r).strip().lower() in ("true", "yes", "1", "有", "是", "あり", "はい")
     return out

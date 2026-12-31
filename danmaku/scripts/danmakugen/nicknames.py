@@ -1,4 +1,4 @@
-"""Realistic Chinese internet nicknames, UIDs and levels."""
+"""Realistic internet nicknames, UIDs and levels."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import zlib
 from functools import lru_cache
 
 from .existing import GENERATED_HASH_PREFIX
+from .lang import Lang, get_lang
 from .util import data_path
 
 _FALLBACK = {
@@ -25,7 +26,8 @@ _FALLBACK = {
     "edgy": ["夜之魔王", "不死鸟", "暗影之刃"],
 }
 
-# (pattern, weight). Placeholders resolve from the pools above.
+# (pattern, weight). Placeholders resolve from the pools above. Other languages keep their patterns in their nick_pools.json;
+# there a capital first letter ({Noun}) capitalises the word taken from the pool.
 PATTERNS = [
     ("{adj}{noun}", 12), ("{adj}{animal}", 8), ("一只{adj}{animal}", 3), ("{noun}{suffix}", 4), ("{animal}不吃{food}", 3),
     ("{noun}不吃{food}", 2), ("是{name_char}{name_char}呀", 3), ("{name_char}{name_char}", 2), ("阿{name_char}", 2),
@@ -38,10 +40,13 @@ PATTERNS = [
 LEVEL_WEIGHTS = [(0, 2), (1, 3), (2, 8), (3, 15), (4, 30), (5, 30), (6, 12)]
 
 
-@lru_cache(maxsize=1)
-def load_pools() -> dict:
-    p = data_path("nick_pools.json")
-    pools = dict(_FALLBACK)
+@lru_cache(maxsize=None)
+def load_pools(lang: str | Lang = "zh") -> dict:
+    lang = get_lang(lang)
+    p = data_path(lang.folder + "nick_pools.json")
+    if lang.folder:
+        return json.loads(p.read_text(encoding="utf-8"))
+    pools = dict(_FALLBACK, patterns=PATTERNS)
     if p.exists():
         try:
             loaded = json.loads(p.read_text(encoding="utf-8"))
@@ -63,9 +68,10 @@ def _weighted(rng: random.Random, items):
     return items[-1][0]
 
 
-def make_nickname(rng: random.Random) -> str:
-    pools = load_pools()
-    pattern = _weighted(rng, PATTERNS)
+def make_nickname(rng: random.Random, lang: str | Lang = "zh") -> str:
+    lang = get_lang(lang)
+    pools = load_pools(lang)
+    pattern = _weighted(rng, pools["patterns"])
     out = []
     i = 0
     while i < len(pattern):
@@ -76,8 +82,10 @@ def make_nickname(rng: random.Random) -> str:
                 out.append(str(rng.choice([rng.randint(1, 99), rng.randint(100, 9999), rng.randint(1990, 2012)])))
             elif key == "bili_digits":
                 out.append(str(rng.randint(10**7, 10**11)))
-            elif key == "En_word":
-                w = rng.choice(pools["en_word"])
+            elif key == "code":  # what a site hands out: user-7kq2xd
+                out.append("".join(rng.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(6)))
+            elif key[:1].isupper():
+                w = rng.choice(pools[key.lower()])
                 out.append(w[:1].upper() + w[1:])
             else:
                 out.append(rng.choice(pools.get(key) or _FALLBACK.get(key, ["x"])))
@@ -86,14 +94,14 @@ def make_nickname(rng: random.Random) -> str:
             out.append(pattern[i])
             i += 1
     name = "".join(out)
-    return name[:16]
+    return name[:lang.nick_max]
 
 
-def make_audience_member(rng: random.Random, taken: set[str]) -> dict:
-    name = make_nickname(rng)
+def make_audience_member(rng: random.Random, taken: set[str], lang: str | Lang = "zh") -> dict:
+    name = make_nickname(rng, lang)
     tries = 0
     while name in taken and tries < 20:
-        name = make_nickname(rng)
+        name = make_nickname(rng, lang)
         tries += 1
     if name in taken:
         name = f"{name}{rng.randint(10, 99)}"

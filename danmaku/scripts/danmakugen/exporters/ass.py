@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..lang import Lang, get_lang
 from ..layout import layout
 from ..util import is_dark
 
@@ -27,12 +28,14 @@ def _esc(text: str) -> str:
     return text.replace("\\", "＼").replace("{", "｛").replace("}", "｝").replace("\n", " ")
 
 
-def write_ass(records: list[dict], path: str | Path, *, width: int = 1920, height: int = 1080, font: str = "Microsoft YaHei",
+def write_ass(records: list[dict], path: str | Path, *, width: int = 1920, height: int = 1080, font: str | None = None,
               font_scale: float = 1.0, scroll_dur: float = 8.0, fixed_dur: float = 4.0, opacity: float = 0.85, area: float = 1.0,
               overlap: str = "drop",  # like a player's 防遮挡: what can't be read is left out
-              matrix: str = "TV.709") -> tuple[Path, int]:
+              matrix: str = "TV.709", lang: str | Lang = "zh") -> tuple[Path, int]:
+    lang = get_lang(lang)
+    font = font or lang.ass_font
     font_px = max(12, round(height / 20 * font_scale))
-    placed = layout(records, width, height, font_px, scroll_dur=scroll_dur, fixed_dur=fixed_dur, area=area, overlap=overlap)
+    placed = layout(records, width, height, font_px, scroll_dur=scroll_dur, fixed_dur=fixed_dur, area=area, overlap=overlap, width=lang.width)
     alpha = f"{int(round((1 - opacity) * 255)):02X}"
     outline = max(1, round(font_px / 24))
     head = f"""[Script Info]

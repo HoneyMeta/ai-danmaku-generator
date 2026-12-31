@@ -6,25 +6,24 @@ import json
 import random
 from functools import lru_cache
 
+from .lang import Lang, get_lang
 from .util import data_path
 
 INTENTS = ["laugh", "emotion", "hype", "question", "quote", "meta", "reply", "comment", "roast", "knowledge", "meme", "ship", "prophecy"]
 
-INTENT_LABELS = {
-    "laugh": "笑", "emotion": "情绪", "hype": "高能/名场面", "question": "疑问", "quote": "复读台词", "meta": "打卡/观看行为",
-    "reply": "回复楼上", "comment": "评论", "roast": "吐槽", "knowledge": "考据/科普", "meme": "玩梗", "ship": "嗑CP", "prophecy": "预警/伏笔",
-}
 
-
-@lru_cache(maxsize=1)
-def load_personas() -> dict:
-    data = json.loads(data_path("personas.json").read_text(encoding="utf-8"))
+@lru_cache(maxsize=None)
+def load_personas(lang: str | Lang = "zh") -> dict:
+    lang = get_lang(lang)
+    data = json.loads(data_path(lang.folder + "personas.json").read_text(encoding="utf-8"))
     data["by_id"] = {p["id"]: p for p in data["personas"]}
+    data["circle_boost"] = {lang.circle_id(c): boost for c, boost in data.get("circle_boost", {}).items()}
     return data
 
 
-def persona_weights(kind: str, circles: list[str], mix: dict[str, float] | None = None, meta: dict | None = None) -> dict[str, float]:
-    data = load_personas()
+def persona_weights(kind: str, circles: list[str], mix: dict[str, float] | None = None, meta: dict | None = None,
+                    lang: str | Lang = "zh") -> dict[str, float]:
+    data = load_personas(lang)
     w = {p["id"]: float(p.get("weight", 1.0)) for p in data["personas"]}
     for c in circles:
         for pid, m in data.get("circle_boost", {}).get(c, {}).items():
@@ -46,21 +45,22 @@ def persona_weights(kind: str, circles: list[str], mix: dict[str, float] | None 
     return w
 
 
-def get(pid: str) -> dict:
-    return load_personas()["by_id"][pid]
+def get(pid: str, lang: str | Lang = "zh") -> dict:
+    return load_personas(lang)["by_id"][pid]
 
 
-def describe(pid: str) -> str:
-    p = get(pid)
-    return f"{p['name']}：{p['voice']}"
+def describe(pid: str, lang: str | Lang = "zh") -> str:
+    p = get(pid, lang)
+    return get_lang(lang).t("f_persona", name=p["name"], voice=p["voice"])
 
 
-def sample_len(rng: random.Random, pid: str, intent: str) -> int:
-    lo, hi = get(pid).get("len", [3, 16])
+def sample_len(rng: random.Random, pid: str, intent: str, lang: str | Lang = "zh") -> int:
+    lang = get_lang(lang)
+    lo, hi = get(pid, lang).get("len", [3, 16])
     if intent in ("laugh", "question", "emotion", "meta"):
-        hi = min(hi, 10)
+        hi = min(hi, lang.short_max)
     if intent == "knowledge":
-        lo = max(lo, 8)
+        lo = max(lo, lang.knowledge_min)
     # skew toward the short end like real danmaku
     x = rng.random() ** 1.6
     return int(round(lo + (hi - lo) * x))

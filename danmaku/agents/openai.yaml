@@ -1,6 +1,6 @@
 interface:
   display_name: "AI 弹幕生成器"
-  short_description: "给视频、小说、漫画生成以假乱真的弹幕：网友人设 + 热梗 + 截图报告"
+  short_description: "给视频、小说、漫画生成以假乱真的弹幕（中文、英文、日文）：网友人设 + 热梗 + 截图报告"
   brand_color: "#FB7299"
   default_prompt: "Use $danmaku to generate danmaku (bullet comments) for the video / novel / comic the user gives."
 policy:

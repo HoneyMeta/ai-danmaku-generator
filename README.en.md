@@ -48,6 +48,8 @@ There are two ways to use it:
 - **As an Agent Skill.** One sentence in Claude Code, Codex or OpenCode, no API key needed.
 - **As a Python library.** Bring a key for any LLM and you are three lines away from using it in your product.
 
+Danmaku are written in Chinese by default, or in [English or Japanese](#english-and-japanese-danmaku) with `--lang en` / `--lang ja`.
+
 Outputs:
 
 - JSONL
@@ -84,7 +86,7 @@ Novels get paragraph comments and comics get per-page comments. Long works are s
 - **Personas.** 18 viewer personas, each with its own voice and typical comment length.
 - **Nicknames.** Built from word pools and real naming habits, such as 「芝士焗番薯」, 「bili_47706270938」, 「凉宫春日厨」.
 - **Memes.**
-  - The built-in library has close to 400 evergreen memes.
+  - The built-in library has close to 400 evergreen memes in Chinese, 167 in English and 193 in Japanese.
   - Before each run, the tool collects the latest memes per community: anime, games, film, sports and others.
   - Fresh memes expire on their own.
 
@@ -120,7 +122,7 @@ Ask an LLM to "write 100 danmaku for this video" and you get a neat retelling of
 
 1. **Understand.** Frames are combined into contact sheets and sent with the subtitles. The model records each segment's plot, mood and big moments.
 2. **Plan.** Code decides the density curve, the floods, the echoes and the warnings.
-3. **Write.** Only then does the model write each comment, one by one: this viewer, this second, this intent, about this many characters.
+3. **Write.** Only then does the model write each comment, one by one: this viewer, this second, this intent, about this long.
 
 ### 2. Comments are written by "viewers", not by an AI
 
@@ -238,6 +240,34 @@ danmaku export "<work dir>" --formats overlay                  # danmaku alone o
 - An MP4 gets the picture and one audio track; embedded subtitle tracks and chapters are left out. HDR video is not tone-mapped, so its colours may change.
 - The one-shot mode takes the same options: `danmaku run demo.mp4 --provider qwen --api-key sk-xxx --formats +mp4 --clip 01:20-01:50`.
 
+### English and Japanese danmaku
+
+Danmaku are Chinese by default. They can also be written in English or Japanese:
+
+```text
+Use danmaku to generate English danmaku for F:\video\demo.mp4
+```
+
+```bash
+danmaku prepare demo.mp4 --lang en                                    # Japanese: --lang ja, default: zh
+danmaku run demo.mp4 --lang ja --provider qwen --api-key sk-xxx
+```
+
+| English, `--lang en` | Japanese, `--lang ja` |
+|---|---|
+| ![English danmaku](docs/images/lang-en.jpg) | ![Japanese danmaku](docs/images/lang-ja.jpg) |
+
+The pictures show a stretch of 2 min 10 s of [Big Buck Bunny](https://peach.blender.org/) (© Blender Foundation, CC BY 3.0). An AI assistant wrote the lines from the fill packs; laughter, echoes and the like come from rules.
+
+- **They are not translated Chinese danmaku.** Nicknames, the voices of the personas, rule texts, kaomoji and memes were written separately for each language. English reads like live chat and watch parties, Japanese like niconico. The built-in library has 167 English and 193 Japanese memes, fewer than the Chinese one.
+- **The work can be in any language.** The writer understands the plot, but lines in another language are not echoed.
+- **You choose once.** `prepare --lang` stores the language in the work folder, and `plan`, `assemble`, `export` and `check` follow it. Fill packs, fix packs and the writing guide are in that language too. To change it, plan again with `plan --lang ja`; the notes about the story stay as they are.
+- **Lengths and quality checks are set per language.** English lengths are words, Japanese lengths are characters. English lines such as "a testament to" and "in this scene" are rejected, and so is the Japanese review tone (〜が描かれている).
+- **Fresh memes are stored per language** and never mixed. If the hot list given with `--hot-url` is Chinese, it is not used for English or Japanese.
+- **Screenshots, the HTML report and the output of `check`** use the language of the danmaku. Command-line messages are still Chinese.
+
+Limits: English and Japanese danmaku have no emoji, because the fonts used for screenshots and burned-in video cannot draw them. The memes, nicknames and writing guides of both languages have not been reviewed by native speakers yet; if something sounds off, please open an issue.
+
 ### Fill the gaps in existing danmaku
 
 ```text
@@ -279,6 +309,8 @@ result = generate(
 )
 print(len(result.danmaku), result.files["html"])
 ```
+
+For English or Japanese danmaku, add `lang="en"` or `lang="ja"`.
 
 <details>
 <summary><b>Supported providers</b></summary>
@@ -325,6 +357,16 @@ flowchart LR
 
 Two steps are done by a model: **understand** and **write**. In agent mode your AI assistant does them; in library mode the LLM you configure does. Both read the same instructions, so the results match. Every other step is deterministic code.
 
+<details>
+<summary><b>Latest version: v0.6.0</b></summary>
+
+- Danmaku in English and Japanese: `--lang en`, `--lang ja`. Nicknames, personas, rule texts, memes and the writing guide were written for each language, not translated.
+- The work folder remembers the language and the later commands follow it. Chinese is still the default, and the same seed gives the same result as v0.5.0.
+- Fixed: `plan --rules-only` left lines to write at the big moments, and `assemble` then stopped with an error.
+- Before that, v0.5.0 added the MP4 with burned-in danmaku and the transparent video of the danmaku alone. Full history: [CHANGELOG.md](CHANGELOG.md) (Chinese).
+
+</details>
+
 ---
 
 ## Disclaimer
@@ -341,9 +383,9 @@ Two steps are done by a model: **understand** and **write**. In agent mode your 
   - a JavaScript / TypeScript version
   - a live-stream mode
   - more community meme packs
-  - danmaku in other languages
+  - danmaku in more languages (now Chinese, English and Japanese)
 - **Contributing**: issues and PRs are welcome. We especially welcome:
-  - meme entries (see the fields in `danmaku/scripts/danmakugen/data/memes_evergreen.jsonl`)
+  - meme entries (see the fields in `danmaku/scripts/danmakugen/data/memes_evergreen.jsonl`; English and Japanese are in `en/` and `ja/` next to it, and native speakers are especially welcome)
   - nickname word pools and personas
   - improvements to the writing guide `danmaku/references/danmaku_style.md`
 

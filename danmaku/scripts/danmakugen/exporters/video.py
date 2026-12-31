@@ -15,6 +15,7 @@ from typing import Callable
 
 from .. import media
 from ..imaging import find_cjk_font, font_family
+from ..lang import Lang, get_lang
 from ..util import DanmakuError, fmt_time, parse_time
 from .ass import write_ass
 
@@ -58,8 +59,8 @@ def _clip_tag(clip: tuple[float, float]) -> str:
 # ------------------------------------------------------------------ export
 
 def export_video(fmt: str, records: list[dict], out_dir: Path, stem: str, *, source: str, info: dict, tmp_dir: Path,
-                 clip: tuple[float, float] | None = None, font_path: str | None = None, font: str = "Microsoft YaHei",
-                 font_scale: float = 1.0, area: float = 1.0, on_progress: Progress | None = None) -> tuple[Path, list[str]]:
+                 clip: tuple[float, float] | None = None, font_path: str | None = None, font: str | None = None,
+                 font_scale: float = 1.0, area: float = 1.0, on_progress: Progress | None = None, lang: str | Lang = "zh") -> tuple[Path, list[str]]:
     """Write one of VIDEO_FORMATS and return its path and warnings. `info` is what media.probe() says about the source."""
     exe = media.ffmpeg_with(*NEEDS[fmt])
     warnings: list[str] = []
@@ -67,10 +68,10 @@ def export_video(fmt: str, records: list[dict], out_dir: Path, stem: str, *, sou
         shutil.rmtree(tmp_dir)
     tmp_dir.mkdir(parents=True)
     # ffmpeg runs inside tmp_dir, so the filter only ever sees these plain names: no escaping of C:\, quotes or spaces
-    family, fonts = _bring_font(tmp_dir, font_path, font)
+    family, fonts = _bring_font(tmp_dir, font_path, font, get_lang(lang))
     # matrix None = take the colours as they are; from ffmpeg 9 on, TV.709 darkens white to 235 on the transparent picture
     write_ass(records, tmp_dir / "d.ass", width=info["width"], height=info["height"], font=family, font_scale=font_scale, area=area,
-              opacity=OPACITY if fmt == "mp4" else 1.0, matrix="None")
+              opacity=OPACITY if fmt == "mp4" else 1.0, matrix="None", lang=lang)
     a, b = clip or (0.0, info["duration"])
     if fmt == "mp4":
         args = _burn_args(source, info, clip, fonts)
@@ -96,15 +97,15 @@ def export_video(fmt: str, records: list[dict], out_dir: Path, stem: str, *, sou
     return final, warnings
 
 
-def _bring_font(tmp_dir: Path, font_path: str | None, font: str) -> tuple[str, str]:
+def _bring_font(tmp_dir: Path, font_path: str | None, font: str | None, lang: Lang) -> tuple[str, str]:
     """libass looks fonts up by family name. Put the font file the screenshots use next to the ASS file,
     so it is found no matter what is installed. Returns the family name and the filter option."""
     path = font_path
-    if path or os.environ.get("DANMAKU_FONT") or font == "Microsoft YaHei":
-        path = find_cjk_font(font_path)
-    family = font_family(path) if path else None
+    if path or os.environ.get("DANMAKU_FONT") or font in (None, lang.ass_font):
+        path = find_cjk_font(font_path, lang)
+    family = font_family(path, lang) if path else None
     if not path or not family or "," in family:
-        return font, ""
+        return font or lang.ass_font, ""
     (tmp_dir / "fonts").mkdir()
     copy = tmp_dir / "fonts" / f"font{Path(path).suffix.lower()}"
     try:

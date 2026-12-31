@@ -1,0 +1,141 @@
+{
+ "version": 1,
+ "_doc": "Rule templates in English. intent -> bucket -> [template, weight]. {haha} a burst of laughter, {char} a character, {year} this year, {n} a small number, {quote} a line from the work. A bucket ending in _text or _comic replaces the one without it for novels or comics; everything else has to work for all three.",
+ "laugh": {
+  "_": [
+   ["{haha}", 34], ["LMAO", 5], ["im dead", 5], ["im crying", 4], ["I CANT", 3], ["i cant", 2], ["help", 3], ["PLEASE", 3], ["lmao what", 4], ["stoppp", 2],
+   ["why is this so funny", 3], ["im wheezing", 2], ["crying rn", 2], ["KEKW", 2], ["{char} please", 2], ["{char} PLEASE", 1], ["not {char} {haha}", 1],
+   ["omg {haha}", 2], ["what {haha}", 2], ["im on the floor", 1], ["i spit out my drink", 1], ["ok that got me", 2], ["this is killing me", 1], ["bro {haha}", 2]
+  ]
+ },
+ "emotion": {
+  "touching": [
+   ["im crying", 5], ["crying rn", 4], ["my heart", 6], ["im not crying you're crying", 3], ["who's cutting onions", 3], ["im tearing up", 3], ["this got me", 3],
+   ["im not ok", 4], ["right in the feels", 2], ["goosebumps", 2], ["protect {char}", 3], ["aww {char}", 2], ["ok that one hurt", 2], ["my eyes are sweating", 1], ["every single time", 2]
+  ],
+  "sad": [
+   ["nooo", 6], ["im not ok", 4], ["poor {char}", 3], ["pain", 4], ["this hurts", 3], ["my heart", 3], ["not like this", 3], ["this is so unfair", 3], ["im crying", 3],
+   ["noooo {char}", 1], ["i wasnt ready", 2], ["why would you do this to me", 1], ["not {char}", 1]
+  ],
+  "sweet": [
+   ["aww", 5], ["awww", 4], ["they're so cute", 4], ["my heart", 3], ["im smiling so hard", 3], ["stop this is so cute", 2], ["these two", 2], ["i cant with these two", 2], ["giggling rn", 1], ["so wholesome", 2]
+  ],
+  "cute": [
+   ["so cute", 6], ["aww", 5], ["omg so cute", 3], ["{char} is so cute", 3], ["protect at all costs", 3], ["must protect", 2], ["protect {char}", 2], ["look at that face", 2],
+   ["i would die for {char}", 2], ["cutest thing ever", 2], ["my heart", 2], ["so smol", 1], ["baby", 2]
+  ],
+  "scary": [
+   ["nope", 7], ["NOPE", 4], ["nope nope nope", 3], ["im out", 3], ["i hate this", 3], ["absolutely not", 3], ["i hate it here", 2], ["that got me", 2], ["im sleeping with the lights on", 1], ["hold my hand chat", 2], ["my heart rate rn", 1]
+  ],
+  "tense": [
+   ["run", 5], ["RUN", 3], ["im so stressed", 3], ["dont do it", 3], ["oh no", 5], ["oh no oh no", 2], ["behind you", 2], ["i cant watch", 2], ["nonono", 2], ["here we go", 2], ["im holding my breath", 1], ["please no", 2]
+  ],
+  "gross": [
+   ["ew", 6], ["ewww", 4], ["im eating rn", 3], ["gross", 2], ["why", 2], ["absolutely not", 1], ["i didnt need that image", 2]
+  ],
+  "angry": [
+   ["im so mad", 4], ["the audacity", 4], ["im heated", 2], ["my blood pressure", 2], ["JUSTICE", 3], ["unbelievable", 1], ["boooo", 2], ["on sight", 1], ["let me at em", 1]
+  ],
+  "hype": [
+   ["LETS GOOO", 6], ["chills", 4], ["goosebumps", 3], ["so cool", 4], ["YESSS", 3], ["peak", 3], ["im so hyped", 2], ["THIS IS IT", 1], ["this is so good", 2], ["GO {char}", 2]
+  ],
+  "epic": [
+   ["chills", 6], ["goosebumps", 4], ["peak", 3], ["absolute cinema", 3], ["wow", 4], ["epic", 2], ["LETS GOOO", 3], ["this goes hard", 3], ["literal chills", 2]
+  ],
+  "_": [
+   ["omg", 5], ["oh my god", 3], ["wow", 4], ["no way", 4], ["oh no", 2], ["bruh", 3], ["wild", 2], ["oh wow", 2], ["damn", 2]
+  ]
+ },
+ "hype": {
+  "_": [
+   ["LETS GOOO", 6], ["LETS GO", 4], ["here we go", 5], ["W", 5], ["peak", 4], ["iconic", 4], ["best part", 3], ["this part", 3], ["HYPE", 2], ["POG", 2], ["W scene", 3], ["absolute cinema", 3],
+   ["goated scene", 2], ["gets me every time", 2], ["it never gets old", 2], ["ITS HAPPENING", 2], ["the best scene", 1], ["COOKING", 2]
+  ],
+  "scary": [
+   ["NOPE", 4], ["AAAAA", 3], ["AAAAAAAA", 2], ["that got me", 2], ["im awake now", 2], ["nope nope", 2]
+  ],
+  "sad": [
+   ["NOOOO", 5], ["not this part", 4], ["this part hurts", 3], ["i always skip this part", 2], ["it still hurts", 2], ["i remember this", 2]
+  ],
+  "touching": [
+   ["gets me every time", 5], ["this part", 4], ["this scene", 4], ["best scene", 3], ["chills", 3], ["iconic", 2]
+  ],
+  "angry": [
+   ["GET HIM", 4], ["oh it's on", 4], ["fight back", 3], ["do something", 3], ["here we go", 3]
+  ]
+ },
+ "question": {
+  "_": [
+   ["???", 8], ["?", 4], ["wait what", 7], ["huh", 5], ["huh?", 3], ["what", 4], ["WHAT", 2], ["what just happened", 5], ["who is that", 3], ["who's that", 2], ["im lost", 3], ["im so confused", 3],
+   ["did i miss something", 3], ["wait", 3], ["can someone explain", 2], ["excuse me?", 2], ["what am i looking at", 2], ["what is happening", 3], ["??", 3], ["is it just me or", 1]
+  ],
+  "twist": [
+   ["WHAT", 6], ["WAIT", 4], ["WAIT WHAT", 5], ["no way", 4], ["NO WAY", 3], ["i KNEW it", 3], ["called it", 4], ["?????", 3], ["did not see that coming", 3], ["HUH", 2], ["plot twist", 2], ["my jaw dropped", 1], ["hold on", 2]
+  ]
+ },
+ "quote": {
+  "_": [
+   ["{quote}", 20], ["\"{quote}\"", 7], ["{quote} lmao", 2], ["{quote}!!", 2], ["\"{quote}\" iconic", 1], ["\"{quote}\" felt that", 1], ["not \"{quote}\"", 1]
+  ]
+ },
+ "meta": {
+  "opening": [
+   ["first", 5], ["first time watching", 5], ["first time watcher here", 3], ["hi chat", 5], ["im early", 3], ["here we go", 4], ["who's watching in {year}", 3], ["anyone in {year}?", 2], ["rewatching in {year}", 3],
+   ["the algorithm brought me here", 2], ["algorithm got me again", 1], ["got my snacks ready", 2], ["just got here", 2], ["ok im ready", 2], ["back again", 2], ["rewatch #{n}", 2], ["hello from my lunch break", 1]
+  ],
+  "ending": [
+   ["that was so good", 4], ["gg", 4], ["10/10", 4], ["it's over already?", 3], ["banger", 3], ["what a ride", 3], ["10/10 no notes", 2], ["need more of this", 2], ["watching it again", 2], ["ok one more time", 2],
+   ["W video", 2], ["gg everyone", 1], ["bye chat", 2], ["subscribed", 1], ["peak", 2], ["that went by so fast", 1]
+  ],
+  "_": [
+   ["rewatch #{n}", 4], ["came back for this part", 4], ["still watching in {year}", 3], ["who else is up at 3am", 2], ["had to go back and watch that again", 2], ["replaying this part", 3], ["screenshotted", 2], ["new wallpaper", 2],
+   ["anyone else rewatching", 2], ["clip that", 3], ["paused to read chat", 1], ["this is my comfort video", 2], ["hi chat", 2]
+  ],
+  "opening_text": [
+   ["first", 5], ["early", 3], ["thanks for the chapter", 6], ["tftc", 3], ["new chapter lets go", 4], ["been waiting for this", 4], ["finally caught up", 2], ["im back", 3], ["binge reading this", 3], ["rereading in {year}", 2], ["day {n} of reading this", 1]
+  ],
+  "ending_text": [
+   ["thanks for the chapter", 7], ["tftc", 4], ["not the cliffhanger", 5], ["cliffhanger...", 3], ["need more", 4], ["next chapter please", 3], ["MORE", 2], ["great chapter", 3], ["too short", 3], ["ok one more chapter", 3], ["where's the next one", 2], ["ugh cliffhanger", 2]
+  ],
+  "_text": [
+   ["reread #{n}", 4], ["came back for this part", 4], ["had to read that twice", 4], ["rereading this in {year}", 2], ["it's 3am and im still reading", 3], ["just one more chapter i said", 2], ["who else binged this", 2], ["screenshotted", 2], ["day {n} of reading this", 1]
+  ],
+  "opening_comic": [
+   ["first", 5], ["here we go", 4], ["first time reading", 5], ["rereading in {year}", 3], ["anyone in {year}?", 2], ["back again", 2], ["new chapter lets go", 4], ["been waiting for this", 3], ["hi everyone", 2]
+  ],
+  "ending_comic": [
+   ["thanks for the chapter", 4], ["it's over already?", 4], ["10/10", 3], ["need more", 4], ["not the cliffhanger", 3], ["great chapter", 3], ["next chapter please", 3], ["that was so good", 3], ["too short", 2]
+  ],
+  "_comic": [
+   ["reread #{n}", 4], ["came back for this page", 4], ["had to read that twice", 3], ["this panel", 5], ["new wallpaper", 3], ["screenshotted", 3], ["the art this chapter", 3], ["anyone else rereading", 2]
+  ]
+ },
+ "reply": {
+  "_": [
+   ["same", 7], ["real", 6], ["fr", 6], ["this", 5], ["true", 5], ["facts", 3], ["^ this", 4], ["^^^", 3], ["exactly", 3], ["agreed", 3], ["so true", 3], ["+1", 2], ["literally me", 2], ["you get it", 2], ["fr fr", 2], ["no because same", 2], ["felt that", 2]
+  ],
+  "spoiler": [
+   ["no spoilers", 4], ["no spoilers please", 4], ["dont tell me", 3], ["thanks for the warning", 4], ["now im scared", 4], ["NO SPOILERS", 2], ["oh no", 2], ["some of us are new here", 2]
+  ],
+  "funny": [
+   ["LMAO", 6], ["lmao stop", 3], ["you're not wrong", 4], ["not you saying that", 2], ["real", 3], ["why is this so accurate", 3], ["im crying at this comment", 2], ["HELP", 3], ["chat is unhinged today", 1], ["who let you cook", 1], ["lol exactly", 2]
+  ]
+ },
+ "prophecy": {
+  "_": [
+   ["here it comes", 7], ["wait for it", 6], ["get ready", 4], ["remember this", 4], ["this is important later", 3], ["pay attention here", 2], ["incoming", 3], ["buckle up", 3], ["you're not ready", 3], ["here comes the best part", 3], ["first timers get ready", 3], ["oh it's coming", 2]
+  ],
+  "touching": [
+   ["get the tissues", 5], ["tissues ready", 4], ["here come the tears", 3], ["im not ready for this again", 4], ["you're not ready", 3]
+  ],
+  "scary": [
+   ["brace yourself", 5], ["here it comes", 4], ["oh no not this part", 4], ["look away if you scare easy", 2], ["hold my hand chat", 3], ["close your eyes now", 2]
+  ],
+  "funny": [
+   ["wait for it", 7], ["here it comes lmao", 3], ["this part kills me", 4], ["put your drink down", 3]
+  ]
+ },
+ "kaomoji": [" <3", " :3", " :)", " xD"],
+ "kaomoji_touching": [" T_T", " :')", " <3"],
+ "kaomoji_sad": [" T_T", " :(", " ;_;"]
+}

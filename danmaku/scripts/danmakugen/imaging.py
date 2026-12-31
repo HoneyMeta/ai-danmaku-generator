@@ -10,6 +10,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .lang import Lang, get_lang
+
 FONT_CANDIDATES = {
     "win32": [
         "C:/Windows/Fonts/msyhbd.ttc", "C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/simhei.ttf",
@@ -28,15 +30,20 @@ FONT_CANDIDATES = {
 }
 
 
+def _platform() -> str:
+    return "win32" if sys.platform == "win32" else "darwin" if sys.platform == "darwin" else "linux"
+
+
 @lru_cache(maxsize=None)
-def find_cjk_font(explicit: str | None = None) -> str | None:
+def find_cjk_font(explicit: str | None = None, lang: str | Lang = "zh") -> str | None:
+    """The bold font of the danmaku. Another language than Chinese may put fonts of its own before and after the list."""
     if explicit and Path(explicit).exists():
         return explicit
     env = os.environ.get("DANMAKU_FONT")
     if env and Path(env).exists():
         return env
-    key = "win32" if sys.platform == "win32" else "darwin" if sys.platform == "darwin" else "linux"
-    for p in FONT_CANDIDATES[key]:
+    key, lang = _platform(), get_lang(lang)
+    for p in [*lang.fonts.get(key, []), *FONT_CANDIDATES[key], *(bold for bold, _ in lang.fonts_last.get(key, []))]:
         if Path(p).exists():
             return p
     # last resort: scan common dirs
@@ -58,22 +65,22 @@ REGULAR_CANDIDATES = {
 
 
 @lru_cache(maxsize=None)
-def find_regular_font(explicit: str | None = None) -> str | None:
+def find_regular_font(explicit: str | None = None, lang: str | Lang = "zh") -> str | None:
     """Regular weight for body text (reading pages); falls back to the danmaku font."""
     if explicit and Path(explicit).exists():
         return explicit
     if os.environ.get("DANMAKU_FONT"):
         return find_cjk_font(None)
-    key = "win32" if sys.platform == "win32" else "darwin" if sys.platform == "darwin" else "linux"
-    for p in REGULAR_CANDIDATES[key]:
+    key, lang = _platform(), get_lang(lang)
+    for p in [*lang.fonts_regular.get(key, []), *REGULAR_CANDIDATES[key], *(regular for _, regular in lang.fonts_last.get(key, []))]:
         if Path(p).exists():
             return p
-    return find_cjk_font(None)
+    return find_cjk_font(None, lang)
 
 
-def font_family(path: str | Path) -> str | None:
+def font_family(path: str | Path, lang: str | Lang = "zh") -> str | None:
     """The family name libass finds this font file under: the Windows names in its name table
-    (of a collection such as Noto Sans CJK, the simplified Chinese face)."""
+    (of a collection such as Noto Sans CJK, the face for the language)."""
     names: list[str] = []
     try:
         with open(path, "rb") as f:
@@ -90,14 +97,14 @@ def font_family(path: str | Path) -> str | None:
                 count, strings = struct.unpack(">2xHH", table[:6])
                 found = []
                 for i in range(count):
-                    platform, _, lang, name_id, size, pos = struct.unpack_from(">6H", table, 6 + 12 * i)
+                    platform, _, lcid, name_id, size, pos = struct.unpack_from(">6H", table, 6 + 12 * i)
                     if platform == 3 and name_id == 1:
-                        found.append((lang != 0x409, table[strings + pos:strings + pos + size].decode("utf-16-be")))
+                        found.append((lcid != 0x409, table[strings + pos:strings + pos + size].decode("utf-16-be")))
                 names += [name for _, name in sorted(found)[:1]]  # English if there is one
     except (OSError, struct.error, StopIteration, UnicodeDecodeError):
         pass
     if names:
-        return next((n for n in names if n.endswith(" SC")), names[0])
+        return next((n for n in names if n.endswith(get_lang(lang).font_face)), names[0])
     try:
         return ImageFont.truetype(str(path), size=20).getname()[0]
     except OSError:
@@ -105,8 +112,8 @@ def font_family(path: str | Path) -> str | None:
 
 
 @lru_cache(maxsize=64)
-def load_font(size: int, path: str | None = None, regular: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    fp = find_regular_font(path) if regular else find_cjk_font(path)
+def load_font(size: int, path: str | None = None, regular: bool = False, lang: str | Lang = "zh") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    fp = find_regular_font(path, lang) if regular else find_cjk_font(path, lang)
     if fp:
         try:
             return ImageFont.truetype(fp, size=size)

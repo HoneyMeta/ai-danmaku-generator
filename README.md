@@ -33,7 +33,7 @@
 
 **AI 弹幕生成器（ai-danmaku-generator）** 是一个开源的弹幕生成工具，用大模型自动给视频生成 B 站风格的滚动弹幕，给小说生成段评，给漫画生成弹幕。把一段视频、一部小说或一册漫画交给它，它会先看懂剧情、找出名场面，再模拟一群性格各异的网友：笑点低的路人、毒舌的吐槽役、逢人就磕的 CP 粉、帮你捋剧情的课代表、刷屏复读的复读机……他们带着有烟火气的网名和当下的热梗，在名场面刷屏，在平淡处安静，在高能前提醒「前方高能」。
 
-它首先是一个 Agent Skill：在 Claude Code、Codex、OpenCode 里一句话就能用，不需要 API Key。它也是一个 Python 库：配上任意大模型的 Key，三行代码接进你自己的产品。输出 JSONL、B 站 XML、ASS 字幕、播放器 JSON，还有带弹幕的截图和一份 HTML 报告，也可以直接导出压好弹幕的 MP4。
+它首先是一个 Agent Skill：在 Claude Code、Codex、OpenCode 里一句话就能用，不需要 API Key。它也是一个 Python 库：配上任意大模型的 Key，三行代码接进你自己的产品。输出 JSONL、B 站 XML、ASS 字幕、播放器 JSON，还有带弹幕的截图和一份 HTML 报告，也可以直接导出压好弹幕的 MP4。弹幕默认写中文，也可以写[英文或日文](#英文和日文弹幕)。
 
 <p align="center">
   <img src="docs/images/video-wall.jpg" alt="Big Buck Bunny 配上弹幕后的截图墙" width="100%" />
@@ -163,6 +163,7 @@ npx skills add HoneyMeta/ai-danmaku-generator
 - 「导出一个 gif 动图」
 - 「把弹幕压进视频，只要 1 分 20 秒到 1 分 50 秒」
 - 「只要 B 站 XML」
+- 「弹幕用英文写」「弹幕用日文写」
 
 ### 长篇只做几章
 
@@ -193,6 +194,34 @@ danmaku export "<工作目录>" --formats overlay                  # 只有弹�
 - 一键命令同样支持：`danmaku run demo.mp4 --provider qwen --api-key sk-xxx --formats +mp4 --clip 01:20-01:50`。
 
 更多说明见 [output_format.md](danmaku/references/output_format.md)。
+
+### 英文和日文弹幕
+
+弹幕默认写中文，也可以写英文或日文：
+
+```text
+用 danmaku 给 F:\video\demo.mp4 生成英文弹幕
+```
+
+```bash
+danmaku prepare demo.mp4 --lang en                                    # 日文是 --lang ja，默认 zh
+danmaku run demo.mp4 --lang ja --provider qwen --api-key sk-xxx
+```
+
+| 英文 `--lang en` | 日文 `--lang ja` |
+|---|---|
+| ![英文弹幕](docs/images/lang-en.jpg) | ![日文弹幕](docs/images/lang-ja.jpg) |
+
+截图取自 [Big Buck Bunny](https://peach.blender.org/)（© Blender Foundation，CC BY 3.0）里 2 分 10 秒的一段。内容弹幕是 AI 助手照着写作包写的，笑声、刷屏这类由规则生成。
+
+- **不是把中文弹幕翻译过去**。网名、人设的说话方式、规则弹幕、颜文字和梗库，英文和日文各写了一套：英文像直播间和一起看片时的聊天，日文像 niconico。内置的梗英文 167 条、日文 193 条，比中文的少。
+- **作品是什么语言都行**。写弹幕的人看得懂剧情，但不会去复读另一种语言的台词。
+- **语言只选一次**。`prepare --lang` 把它记在工作目录里，后面的 `plan`、`assemble`、`export`、`check` 都跟着它，写作包、返工包和写法指南也换成这种语言。想换一种，用 `plan --lang ja` 重新规划，理解结果不用重写。
+- **长度和质检各有一套**。英文按单词算长度，日文按字算。英文拦「a testament to」「in this scene」这类话，日文拦「〜が描かれている」这类书评腔。
+- **热梗按语言分开存**，不会混用。`--hot-url` 给的热榜如果是中文的，做英文或日文弹幕时不用它。
+- **截图、HTML 报告和 `check` 的结果用弹幕的语言**，命令行提示仍然是中文。
+
+目前的限制：英文和日文弹幕里不带 emoji，因为截图和压制用的字体画不出来；两种语言的梗库、网名和写法指南还没有请母语者审过，觉得哪里不自然，欢迎提 Issue。
 
 ### 给已有弹幕的作品补弹幕
 
@@ -237,6 +266,8 @@ print(len(result.danmaku), result.files["html"])
 for d in result.danmaku[:5]:
     print(d["t"], d["user"]["name"], d["text"])
 ```
+
+要英文或日文弹幕，加上 `lang="en"` 或 `lang="ja"`。
 
 <details>
 <summary><b>展开查看：支持的模型服务与配置</b></summary>
@@ -292,12 +323,13 @@ flowchart LR
 
 | 模块 | 功能 |
 |---|---|
-| **输入** | 视频：mp4 / mkv / mov / webm / flv 等。小说：txt / md / epub，自动识别章节，兼容 GBK、UTF-16 编码；EPUB 跳过封面、版权页、目录、注释号和注音。漫画：图片文件夹（可按话分子文件夹）/ cbz / zip / pdf / 图片版 epub，按自然顺序排页。长篇可以只选几章或几页 |
-| **字幕** | 外挂字幕（同名 .srt / .ass / .vtt，优先中文）、内嵌字幕轨、faster-whisper 语音识别 |
+| **输入** | 视频：mp4 / mkv / mov / webm / flv 等。小说：txt / md / epub，自动识别章节，兼容 GBK、UTF-16 编码（`--lang ja` 时还有 Shift-JIS、EUC-JP）；EPUB 跳过封面、版权页、目录、注释号和注音。漫画：图片文件夹（可按话分子文件夹）/ cbz / zip / pdf / 图片版 epub，按自然顺序排页。长篇可以只选几章或几页 |
+| **字幕** | 外挂字幕（同名 .srt / .ass / .vtt，优先选弹幕那种语言的）、内嵌字幕轨、faster-whisper 语音识别 |
+| **语言** | 弹幕可以写中文、英文、日文（`--lang zh / en / ja`），默认中文；作品本身的语言不限 |
 | **理解** | 均匀抽帧，相邻相似帧自动去重；3×3 联系表标注帧号与时间；理解结果按包保存，可断点续做 |
 | **规划** | 4 档密度预设或自定义数值；按爆点强度生成密度曲线；复读名台词、刷屏、片头打卡、片尾道别、高能预警、楼中回复；情绪跟着爆点走（感动不抢跑，悲伤之后不笑）；Zipf 长尾的活跃网友分布，单个网友发言有上限；大会员彩色弹幕、顶部弹幕、小字号弹幕 |
 | **网友** | 18 种人设 × 13 种意图；11 个圈层加权；按作品调整人群（原创作品几乎没有原著党，没有感情线就少有 CP 粉）；网名由 12 类词库和近 30 种命名模式组合；等级与大会员分布 |
-| **梗库** | 内置约 400 条常青梗（含释义、用法、适用情绪和圈层）；新梗带热度和有效期；新梗占比上限可调；支持 `memes add / search / stats` |
+| **梗库** | 内置约 400 条中文常青梗（含释义、用法、适用情绪和圈层），另有英文 167 条、日文 193 条；新梗带热度和有效期；新梗占比上限可调；支持 `memes add / search / stats` |
 | **补弹幕** | `plan --existing` 读入作品已有的真实弹幕（B 站 XML / JSONL / ArtPlayer、DPlayer JSON），按目标曲线逐段补差额；可以回复真实弹幕；`export --emit merged` 合并导出 |
 | **质检** | 拦截书面腔、描述画面、复述剧情、AI 口癖、超长、没换掉的梗模板「XX」；附近重复弹幕去重（短句可以复读真实弹幕，长句和附近真实弹幕几乎一样才去掉）；没通过的自动生成返工包，或降级为规则弹幕 |
 | **自查** | `check` 对照真实弹幕或计划，逐项比较密度、长度、颜色、位置、重复率；`plan --style-from` 按真实弹幕的长度和颜色、位置比例规划 |
@@ -311,16 +343,17 @@ flowchart LR
 ## 项目结构
 
 - `danmaku/SKILL.md`：技能入口，AI 助手按它的步骤工作。
-- `danmaku/references/`：给助手和大模型的说明。`danmaku_style.md` 是弹幕写法，生成质量的关键就在这里。
+- `danmaku/references/`：给助手和大模型的说明。`danmaku_style.md` 是弹幕写法，生成质量的关键就在这里。`en/` 和 `ja/` 是英文、日文弹幕用的。
 - `danmaku/scripts/danmakugen/`：Python 包。
   - `ingest.py`：抽帧和切分。
   - `scenes.py`：合并理解结果。
   - `planner.py`：规划弹幕。
   - `assembler.py`：合并与质检。
   - `exporters/`：各种导出格式。
+  - `lang/`：和语言有关的文字、长度和字体，一种语言一个文件。
   - `llm/`：模型接入。
   - `auto.py`：一键流水线。
-- `danmaku/scripts/danmakugen/data/`：人设、规则模板、网名词库、常青梗库。
+- `danmaku/scripts/danmakugen/data/`：人设、规则模板、网名词库、常青梗库。英文、日文的在 `en/`、`ja/` 里。
 - `examples/`：示例小说；`tests/`：自动化测试。
 
 <details>
@@ -329,20 +362,19 @@ flowchart LR
 | 变量名 | 说明 |
 |---|---|
 | `DANMAKU_LLM_PROVIDER` / `API_KEY` / `BASE_URL` / `MODEL` / `VISION_MODEL` | 代码模式下的模型配置，也可以用各服务商自己的 Key 变量 |
-| `DANMAKU_FONT` | 截图和成品视频用的中文字体文件路径，默认自动查找微软雅黑、苹方、思源黑体、文泉驿 |
+| `DANMAKU_FONT` | 截图和成品视频用的字体文件路径，默认自动查找微软雅黑、苹方、思源黑体、文泉驿；日文弹幕先找游ゴシック、メイリオ、ヒラギノ、Noto Sans CJK |
 | `DANMAKU_HOME` | 热梗缓存目录，默认 `~/.ai-danmaku-generator` |
 | `IMAGEIO_FFMPEG_EXE` | 改用自己的 ffmpeg，写它的完整路径。自带的那个缺少压制弹幕要用的部件时才需要 |
 
 </details>
 
 <details>
-<summary><b>最新版本 v0.5.0 更新摘要</b></summary>
+<summary><b>最新版本 v0.6.0 更新摘要</b></summary>
 
-- 直接导出压好弹幕的 MP4：`--formats +mp4`。
-- 导出透明背景、只有弹幕的视频，给剪辑软件用：`--formats +overlay`。
-- 两种都可以只做一段：`--clip 01:20-01:50`。
-- 修复竖着拍的手机视频 ASS 宽高写反、弹幕变形的问题。
-- 上一版 v0.4.0：小说支持 EPUB，漫画支持 PDF 和图片版 EPUB，长篇可以只做几章或几页。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 弹幕可以写英文和日文：`--lang en`、`--lang ja`。网名、人设、规则弹幕、梗库和写法指南各写了一套，不是翻译。
+- 语言记在工作目录里，后面的命令自动跟着。默认仍是中文，同一个种子的结果和 v0.5.0 一样。
+- 修复 `plan --rules-only` 在名场面处留下没写的弹幕、导致 `assemble` 报错的问题。
+- 上一版 v0.5.0：直接导出压好弹幕的 MP4，或透明背景、只有弹幕的视频。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 </details>
 
@@ -358,9 +390,9 @@ flowchart LR
 
 ## 路线图与贡献
 
-- **路线图**：JavaScript / TypeScript 版本；直播弹幕模式（按时间流实时生成）；更多圈层的梗库；多语言弹幕。
+- **路线图**：JavaScript / TypeScript 版本；直播弹幕模式（按时间流实时生成）；更多圈层的梗库；更多语言的弹幕（现在有中文、英文、日文）。
 - **参与贡献**：欢迎提交 Issue 和 PR。特别欢迎这几类贡献：
-  - 补充梗库，见 `danmaku/scripts/danmakugen/data/memes_evergreen.jsonl` 的字段格式。
+  - 补充梗库，见 `danmaku/scripts/danmakugen/data/memes_evergreen.jsonl` 的字段格式。英文、日文的在同一目录的 `en/`、`ja/` 里，特别欢迎母语者来改。
   - 补充网名词库和人设。
   - 改进 `references/danmaku_style.md` 里的写法指南。
 

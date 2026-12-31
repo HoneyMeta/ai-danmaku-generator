@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .util import DanmakuError, read_text_auto
+from .lang import Lang, get_lang
+from .util import DanmakuError
 
 SUB_EXTS = (".srt", ".vtt", ".ass", ".ssa")
 
@@ -101,11 +102,11 @@ def _ass_time(s: str) -> float:
     return int(h) * 3600 + int(m) * 60 + int(sec) + int(cs.ljust(2, "0")[:2]) / 100.0
 
 
-def load_subtitles(path: str | Path) -> list[dict]:
+def load_subtitles(path: str | Path, lang: str | Lang = "zh") -> list[dict]:
     p = Path(path)
     if not p.exists():
         raise DanmakuError(f"字幕文件不存在：{p}")
-    text = read_text_auto(p)
+    text = get_lang(lang).read_text(p)
     ext = p.suffix.lower()
     if ext in (".ass", ".ssa"):
         cues = parse_ass(text)
@@ -128,8 +129,9 @@ def _dedupe(cues: list[dict]) -> list[dict]:
     return out
 
 
-def find_sidecar(video: str | Path) -> Path | None:
+def find_sidecar(video: str | Path, lang: str | Lang = "zh") -> Path | None:
     v = Path(video)
+    preferred = get_lang(lang).sub_names
     cands: list[Path] = []
     for ext in SUB_EXTS:
         exact = v.with_suffix(ext)
@@ -142,7 +144,7 @@ def find_sidecar(video: str | Path) -> Path | None:
     def score(f: Path) -> int:
         n = f.name.lower()
         s = 0
-        if any(k in n for k in (".zh", ".chs", ".chi", ".sc", "简", ".cn")):
+        if any(k in n for k in preferred):
             s += 10
         if f.suffix.lower() == ".srt":
             s += 2

@@ -7,15 +7,18 @@ from __future__ import annotations
 import bisect
 import datetime as _dt
 import random
+import re
 from pathlib import Path
 
-from . import personas, qc, rules
-from .util import DanmakuError, bigrams, fmt_pos, jaccard, parse_jsonl_text, read_json, read_jsonl, write_json, write_jsonl
+from . import qc, rules
+from .lang import Lang, get_lang
+from .planner import slot_line
+from .util import DanmakuError, bigrams, jaccard, parse_jsonl_text, read_json, read_jsonl, write_json, write_jsonl
 
 FIXABLE_BY_RULE = rules.RULE_CAPABLE
 
 
-def load_fills(work: Path) -> tuple[dict[str, str], list[str]]:
+def load_fills(work: Path, lang: str | Lang = "zh") -> tuple[dict[str, str], list[str]]:
     """Read fill/pack-*.jsonl then fill/fix-*.jsonl (later files win)."""
     texts: dict[str, str] = {}
     errors: list[str] = []
@@ -30,7 +33,7 @@ def load_fills(work: Path) -> tuple[dict[str, str], list[str]]:
             sid = str(r.get("id") or r.get("slot") or "").strip()
             if not sid:
                 continue
-            texts[sid] = rules.clean_llm_text(r.get("text", ""))
+            texts[sid] = rules.clean_llm_text(r.get("text", ""), lang)
     return texts, errors
 
 
@@ -41,7 +44,9 @@ def assemble(work: str | Path, *, allow_partial: bool = False, rule_fallback: bo
     seg_by_id = {s["id"]: s for s in scenes["segments"]}
     audience = plan["audience"]
     unit, kind = plan["unit"], plan["kind"]
-    texts, parse_errors = load_fills(work)
+    lang = get_lang(plan.get("lang"))
+    dup_near, dup_of_real = lang.t("q_dup"), lang.t("q_dup_real")
+    texts, parse_errors = load_fills(work, lang)
     rng = random.Random(plan["seed"] + 7)
 
     missing: list[dict] = []
@@ -53,28 +58,31 @@ def assemble(work: str | Path, *, allow_partial: bool = False, rule_fallback: bo
 
     char_names = []
     for c in scenes["meta"].get("characters") or []:
-        char_names += (c.get("nicks") or []) + [c["name"]]
-    real = _RealIndex(read_jsonl(work / "existing.jsonl") if plan.get("existing") and (work / "existing.jsonl").exists() else [], unit)
+        char_names += [n for n in (c.get("nicks") or []) + [c["name"]] if lang.fits_name(n)]
+    real = _RealIndex(read_jsonl(work / "existing.jsonl") if plan.get("existing") and (work / "existing.jsonl").exists() else [], unit, lang)
     dup_real = 0
+    rules_only = plan.get("llm_share", 1.0) <= 0 and not allow_partial
 
     for s in plan["slots"]:
         if s["source"] == "rule":
             text = s.get("text") or ""
             src = "rule"
+        elif s["id"] not in texts and rules_only and (alt := rules.rule_text(rng, s, {"chars": char_names, "quote": s.get("quote")}, kind, lang)):
+            text, src = alt, "rule"  # the crowd at a strong beat is planned with lines to write, even with --rules-only
         else:
             if s["id"] not in texts:
                 missing.append(s)
                 continue
-            text = qc.autofix(texts[s["id"]])
+            text = qc.autofix(texts[s["id"]], lang)
             src = "llm"
             if not text:
                 skipped += 1
                 continue
-            reason = qc.check(text, s, seg_by_id.get(s["seg"], {}).get("summary", ""))
+            reason = qc.check(text, s, seg_by_id.get(s["seg"], {}).get("summary", ""), lang)
             if reason:
                 rejected.append({"id": s["id"], "text": text, "reason": reason})
                 if rule_fallback and s["intent"] in FIXABLE_BY_RULE:
-                    alt = rules.rule_text(rng, s, {"chars": char_names, "quote": s.get("quote")}, kind)
+                    alt = rules.rule_text(rng, s, {"chars": char_names, "quote": s.get("quote")}, kind, lang)
                     if alt:
                         text, src = alt, "rule-fallback"
                         fallback += 1
@@ -84,22 +92,22 @@ def assemble(work: str | Path, *, allow_partial: bool = False, rule_fallback: bo
                     continue
         if not text:
             continue
-        key = qc.dedupe_key(text)
+        key = qc.dedupe_key(text, lang)
         window = 60 if unit == "s" else 1
         dup = False
-        if s["intent"] not in ("quote", "laugh", "hype", "meta", "emotion", "question", "reply") and len(key) > 3:
+        if s["intent"] not in ("quote", "laugh", "hype", "meta", "emotion", "question", "reply") and len(key) > lang.dup_exact:
             for (t0, k0, _i0) in reversed(seen_recent):
                 if s["t"] - t0 > window:
                     break
-                if k0 == key or (len(key) > 6 and jaccard(bigrams(k0), bigrams(key)) >= 0.8):
+                if k0 == key or (len(key) > lang.dup_similar and jaccard(bigrams(k0), bigrams(key)) >= 0.8):
                     dup = True
                     break
         if not dup and s["intent"] != "quote" and real.near_duplicate(s["t"], key):
-            rejected.append({"id": s["id"], "text": text, "reason": DUP_REAL})
+            rejected.append({"id": s["id"], "text": text, "reason": dup_of_real})
             dup_real += 1
             continue
         if dup:
-            rejected.append({"id": s["id"], "text": text, "reason": DUP_NEAR})
+            rejected.append({"id": s["id"], "text": text, "reason": dup_near})
             continue
         seen_recent.append((s["t"], key, s["intent"]))
         u = audience[s["user"]]
@@ -108,7 +116,7 @@ def assemble(work: str | Path, *, allow_partial: bool = False, rule_fallback: bo
             "user": {"name": u["name"], "uid": u["uid"], "mid_hash": u["mid_hash"], "level": u["level"], "vip": u["vip"]},
             "persona": s["persona"], "intent": s["intent"], "source": src, "seg": s["seg"],
         }
-        if s.get("meme") and _uses_meme(text, s["meme"]["text"]):
+        if s.get("meme") and _uses_meme(text, s["meme"]["text"], lang):
             rec["meme"] = s["meme"]["text"]
         if s.get("reply_to"):
             rec["reply_to"] = s["reply_to"]
@@ -127,7 +135,7 @@ def assemble(work: str | Path, *, allow_partial: bool = False, rule_fallback: bo
     write_jsonl(work / "danmaku.jsonl", final)
     rejected_llm = [r for r in rejected]
     fix_files = []
-    rewrite_targets = [r for r in rejected if r["reason"] not in (DUP_NEAR, DUP_REAL)]
+    rewrite_targets = [r for r in rejected if r["reason"] not in (dup_near, dup_of_real)]
     if rewrite_targets:
         by_id = {s["id"]: s for s in plan["slots"]}
         fix_files = write_fix_packs(work, plan, scenes, [by_id[r["id"]] for r in rewrite_targets], rewrite_targets, fix_pack_size)
@@ -162,26 +170,25 @@ def assemble(work: str | Path, *, allow_partial: bool = False, rule_fallback: bo
     return out
 
 
-DUP_NEAR = "和附近的弹幕重复"
-DUP_REAL = "和附近的真实弹幕重复"
-SHORT_REPEAT = 6  # a line this short (after stripping punctuation) may repeat a real one: that is 复读, not a copy
+DUP_REAL = get_lang("zh").t("q_dup_real")
 
 
 class _RealIndex:
     """Real comments by time, for the near-duplicate check.
 
-    Short lines may repeat real ones on purpose (复读 / 哈哈哈 / 前排). A longer
+    Short lines (up to lang.dup_similar) may repeat real ones on purpose (复读 / 哈哈哈 / 前排). A longer
     line is dropped only when nearly the same line is already on screen nearby."""
 
-    def __init__(self, records: list[dict], unit: str):
+    def __init__(self, records: list[dict], unit: str, lang: str | Lang = "zh"):
         self.records = sorted(records, key=lambda r: float(r["t"]))
         self.ts = [float(r["t"]) for r in self.records]
-        self.keys = [qc.dedupe_key(str(r.get("text", ""))) for r in self.records]
+        self.keys = [qc.dedupe_key(str(r.get("text", "")), lang) for r in self.records]
+        self.short = get_lang(lang).dup_similar
         self.window = 15.0 if unit == "s" else 0.0
         self.unit = unit
 
     def near_duplicate(self, t: float, key: str) -> bool:
-        if len(key) <= SHORT_REPEAT or not self.records:
+        if len(key) <= self.short or not self.records:
             return False
         t = float(t)
         if self.unit == "s":
@@ -194,15 +201,20 @@ class _RealIndex:
         b = bisect.bisect_right(self.ts, hi)
         kb = bigrams(key)
         for k0 in self.keys[a:b]:
-            if k0 == key or (len(k0) > SHORT_REPEAT and jaccard(bigrams(k0), kb) >= 0.8):
+            if k0 == key or (len(k0) > self.short and jaccard(bigrams(k0), kb) >= 0.8):
                 return True
         return False
 
 
-def _uses_meme(text: str, meme: str) -> bool:
+def _uses_meme(text: str, meme: str, lang: str | Lang = "zh") -> bool:
     """The writer may bend a meme (换字/变形) or skip it: count it as used when
     it is there or most of its bigrams are."""
-    core = meme.replace("XX", "").replace("xx", "").strip("，,！!？? ")
+    lang = get_lang(lang)
+    if lang.words:  # the same letters are in every English line: compare words, and only the telling ones
+        said, meant = (re.findall(r"[a-z0-9']+", x.lower()) for x in (text, meme.replace(lang.slot, " ")))
+        rare = {w for w in meant if len(w) > 3}
+        return bool(meant) and (f" {' '.join(meant)} " in f" {' '.join(said)} " or (len(rare) >= 2 and rare <= set(said)))
+    core = meme.replace(lang.slot, "").replace("xx", "").strip("，,！!？? ")
     if not core:
         return False
     if core in text:
@@ -221,6 +233,7 @@ def summarize(final: list[dict], plan: dict, unit: str) -> dict:
     by_intent: dict[str, int] = {}
     by_persona: dict[str, int] = {}
     by_source: dict[str, int] = {}
+    size = get_lang(plan.get("lang")).size
     users = set()
     total_len = 0
     for r in final:
@@ -228,8 +241,8 @@ def summarize(final: list[dict], plan: dict, unit: str) -> dict:
         by_persona[r["persona"]] = by_persona.get(r["persona"], 0) + 1
         by_source[r["source"]] = by_source.get(r["source"], 0) + 1
         users.add(r["user"]["uid"])
-        total_len += len(r["text"])
-    lengths = sorted(len(r["text"]) for r in final)
+        total_len += size(r["text"])
+    lengths = sorted(size(r["text"]) for r in final)
     return {
         "byIntent": by_intent, "byPersona": by_persona, "bySource": by_source, "users": len(users),
         "avgLen": round(total_len / max(1, len(final)), 1), "medianLen": lengths[len(lengths) // 2] if lengths else 0,
@@ -243,8 +256,8 @@ def write_fix_packs(work: Path, plan: dict, scenes: dict, slots: list[dict], rej
     for old in fill_dir.glob("fix-*.md"):
         old.unlink()
     reasons = {r["id"]: r for r in rejected}
-    unit = plan["unit"]
-    audience = plan["audience"]
+    lang = get_lang(plan.get("lang"))
+    t = lang.t
     seg_by_id = {s["id"]: s for s in scenes["segments"]}
     files = []
     existing = sorted(fill_dir.glob("fix-*.jsonl"))
@@ -252,27 +265,18 @@ def write_fix_packs(work: Path, plan: dict, scenes: dict, slots: list[dict], rej
     for n, i in enumerate(range(0, len(slots), size)):
         chunk = slots[i : i + size]
         no = f"{start_no + n:02d}"
-        lines = [
-            f"# 返工包 {no} · {len(chunk)} 条",
-            "",
-            "这些弹幕没写或被质检拦下了。按原来的人设和意图重写（规则见 references/danmaku_style.md），",
-            f"写到 `fill/fix-{no}.jsonl`（每行 {{\"id\": ..., \"text\": ...}}），然后重新运行 assemble。",
-            "",
-        ]
+        lines = [t("x_title", no=no, n=len(chunk)), "", t("x_rules", no=no), ""]
         for s in chunk:
             seg = seg_by_id.get(s["seg"], {})
-            u = audience[s["user"]]
-            parts = [f"→ {s['id']}", fmt_pos(s["t"], unit), f"{personas.get(s['persona'])['name']}@{u['name']}", personas.INTENT_LABELS[s["intent"]], f"约{s['len']}字"]
-            if s.get("beat"):
-                parts.append(f"反应：{s['beat']['note'] or s['beat']['type']}")
+            parts = slot_line(s, plan["audience"], plan["unit"], lang)
             if s.get("meme"):
-                xx = "，XX 换成具体的东西" if "XX" in s["meme"]["text"] else ""
-                parts.append(f"可用梗：{s['meme']['text']}（{s['meme']['meaning']}{xx}，不贴合就别用）")
+                m = s["meme"]
+                parts.append(t("x_meme", text=m["text"], meaning=m["meaning"], slot=t("x_slot") if lang.slot in m["text"] else ""))
             if seg.get("summary"):
-                parts.append(f"剧情：{seg['summary']}")
+                parts.append(t("x_story", x=seg["summary"]))
             r = reasons.get(s["id"])
             if r:
-                parts.append(f"原文「{r['text']}」被拦：{r['reason']}")
+                parts.append(t("x_rejected", text=r["text"], reason=r["reason"]))
             lines.append(" | ".join(parts))
         (fill_dir / f"fix-{no}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         files.append(str(fill_dir / f"fix-{no}.md"))

@@ -17,7 +17,8 @@ from pathlib import Path
 from . import comic as comic_mod
 from . import epub, media, selection, subtitles, textsrc
 from .imaging import build_sheet, dhash, hamming
-from .util import DanmakuError, clamp, fmt_pos, fmt_time, read_json, write_json
+from .lang import Lang, folder_lang, get_lang, store_lang
+from .util import DanmakuError, clamp, fmt_time, read_json, write_json
 
 MOODS = ["funny", "touching", "sad", "sweet", "hype", "tense", "scary", "awkward", "absurd", "epic", "daily", "twist", "gross", "cute", "angry"]
 BEAT_TYPES = MOODS + ["quote", "climax"]
@@ -63,11 +64,11 @@ def open_source(source: str | Path, kind: str | None = None) -> tuple[Path, str]
     return src, kind or detect_kind(src)
 
 
-def contents(source: str | Path, kind: str | None = None) -> dict:
+def contents(source: str | Path, kind: str | None = None, lang: str | Lang = "zh") -> dict:
     """What the work consists of: {"kind", "title", "chapters": [{"title", "size", …}], "total"}; size = characters or pages."""
     src, kind = open_source(source, kind)
     if kind == "text":
-        doc = textsrc.load_text(src)
+        doc = textsrc.load_text(src, lang)
         return {"kind": kind, "title": doc["title"], "chapters": textsrc.chapter_sizes(doc), "total": doc["chars"], "skipped": doc.get("skipped", []), "doc": doc}
     if kind == "comic":
         listing = comic_mod.list_pages(src)
@@ -75,13 +76,13 @@ def contents(source: str | Path, kind: str | None = None) -> dict:
     raise DanmakuError("视频没有章节；--chapters 只用于小说和漫画，--pages 只用于漫画")
 
 
-def choose(source: str | Path, kind: str | None = None, chapters=None, pages=None) -> dict | None:
+def choose(source: str | Path, kind: str | None = None, chapters=None, pages=None, lang: str | Lang = "zh") -> dict | None:
     """The wanted part of a long work as numbers: {"tag", "chapters" or "pages", "titles", "contents"}; None = all of it."""
     if not chapters and not pages:
         return None
     if chapters and pages:
         raise DanmakuError("--chapters 和 --pages 只能用一个")
-    whole = contents(source, kind)
+    whole = contents(source, kind, lang)
     if pages:
         if whole["kind"] != "comic":
             raise DanmakuError("--pages 只用于漫画；小说用 --chapters")
@@ -111,17 +112,24 @@ def prepare(
     asr: bool = False,
     asr_model: str = "small",
     dedupe_threshold: int = 3,
-    pack_chars: int = 5000,
+    pack_chars: int | None = None,
     pack_pages: int = 6,
     chapters: str | list | None = None,
     pages: str | list | None = None,
     force: bool = False,
     part: dict | None = None,
+    lang: str | Lang | None = None,
 ) -> dict:
-    """`chapters` ("3-5,8", "第12章-第15章") and `pages` ("10-24") take only a part of a novel or comic; `part` is a finished choose() result."""
+    """`chapters` ("3-5,8", "第12章-第15章") and `pages` ("10-24") take only a part of a novel or comic; `part` is a finished choose() result.
+    `lang`: what the danmaku are written in, zh, en or ja (default: what the work folder already has, else zh). The later steps read it from the folder."""
     src, kind = open_source(source, kind)
-    part = part or choose(src, kind, chapters, pages)
+    asked = get_lang(lang) if lang else None
+    guess = asked or folder_lang(out_dir)
+    given, part = part, part or choose(src, kind, chapters, pages, guess)
     work = Path(out_dir).expanduser().resolve() if out_dir else default_work_dir(src, part["tag"] if part else "")
+    lang = asked or folder_lang(work)
+    if lang is not guess and not given:  # chapter headings are found by the rules of the language
+        part = choose(src, kind, chapters, pages, lang)
     _refuse_other_part(work, part, force)
     work.mkdir(parents=True, exist_ok=True)
     for sub in ("frames", "sheets", "understand", "pages"):
@@ -131,17 +139,18 @@ def prepare(
     (work / "scenes").mkdir(exist_ok=True)
 
     if kind == "video":
-        manifest = _prepare_video(src, work, title, interval, frames, cell_width, cols, rows, pack_sheets, subs, asr, asr_model, dedupe_threshold)
+        manifest = _prepare_video(src, work, title, interval, frames, cell_width, cols, rows, pack_sheets, subs, asr, asr_model, dedupe_threshold, lang)
     elif kind == "text":
-        manifest = _prepare_text(src, work, title, pack_chars, part)
+        manifest = _prepare_text(src, work, title, pack_chars or lang.pack_chars, part, lang)
     elif kind == "comic":
-        manifest = _prepare_comic(src, work, title, pack_pages, part)
+        manifest = _prepare_comic(src, work, title, pack_pages, part, lang)
     else:
         raise DanmakuError(f"未知类型：{kind}")
     manifest["created"] = _dt.datetime.now().isoformat(timespec="seconds")
     manifest["work_dir"] = str(work)
     if part:
         manifest["part"] = part["tag"]
+    store_lang(manifest, lang)
     write_json(work / "manifest.json", manifest)
     return summary(manifest)
 
@@ -201,12 +210,12 @@ def summary(manifest: dict) -> dict:
     if manifest["kind"] != "video" and len(manifest["packs"]) > BIG_JOB:
         how = "chapters 命令看目录，再用 --chapters 3-5" if manifest.get("chapters") else "--pages 10-24"
         out["hint"] = f"内容很长，一共 {len(manifest['packs'])} 个理解包。只想先做一部分，可以用 {how} 选取"
-    return out
+    return store_lang(out, get_lang(manifest.get("lang")))
 
 
 # --------------------------------------------------------------------- video
 
-def _prepare_video(src, work, title, interval, n_frames, cell_width, cols, rows, pack_sheets, subs, asr, asr_model, dedupe_threshold) -> dict:
+def _prepare_video(src, work, title, interval, n_frames, cell_width, cols, rows, pack_sheets, subs, asr, asr_model, dedupe_threshold, lang: Lang) -> dict:
     info = media.probe(src)
     duration = info["duration"]
     if n_frames:
@@ -258,7 +267,7 @@ def _prepare_video(src, work, title, interval, n_frames, cell_width, cols, rows,
         if f["dup_of"]:
             f["sheet"] = by_idx[f["dup_of"]].get("sheet")
 
-    cues, sub_info = _load_video_subs(src, work, info, subs, asr, asr_model)
+    cues, sub_info = _load_video_subs(src, work, info, subs, asr, asr_model, lang)
     write_json(work / "subs.json", cues)
 
     packs: list[dict] = []
@@ -278,20 +287,20 @@ def _prepare_video(src, work, title, interval, n_frames, cell_width, cols, rows,
         "frames": frames, "sheets": sheets, "subtitles": sub_info, "packs": packs,
     }
     for pk in packs:
-        _write_video_pack(work, manifest, pk, cues, len(packs))
+        _write_video_pack(work, manifest, pk, cues, len(packs), lang)
     return manifest
 
 
-def _load_video_subs(src: Path, work: Path, info: dict, subs, asr: bool, asr_model: str) -> tuple[list[dict], dict]:
+def _load_video_subs(src: Path, work: Path, info: dict, subs, asr: bool, asr_model: str, lang: Lang) -> tuple[list[dict], dict]:
     if subs:
-        cues = subtitles.load_subtitles(subs)
+        cues = subtitles.load_subtitles(subs, lang)
         return cues, {"source": "user", "file": str(subs), "count": len(cues)}
-    side = subtitles.find_sidecar(src)
+    side = subtitles.find_sidecar(src, lang)
     if side:
-        cues = subtitles.load_subtitles(side)
+        cues = subtitles.load_subtitles(side, lang)
         if cues:
             return cues, {"source": "sidecar", "file": str(side), "count": len(cues)}
-    stream = media.pick_subtitle_stream(info.get("subtitle_streams", []))
+    stream = media.pick_subtitle_stream(info.get("subtitle_streams", []), lang.sub_tracks)
     if stream:
         out = media.extract_subtitle(src, stream["order"], work / "subs.embedded.srt")
         if out:
@@ -300,48 +309,49 @@ def _load_video_subs(src: Path, work: Path, info: dict, subs, asr: bool, asr_mod
                 return cues, {"source": "embedded", "file": str(out), "count": len(cues), "lang": stream["lang"]}
     if asr and info.get("has_audio"):
         wav = media.extract_audio(src, work / "audio.wav")
-        cues = subtitles.transcribe(wav, model_size=asr_model)
+        cues = subtitles.transcribe(wav, model_size=asr_model, language=lang.asr)
         return cues, {"source": "asr", "model": asr_model, "count": len(cues)}
     return [], {"source": "none", "count": 0}
 
 
-def _write_video_pack(work: Path, manifest: dict, pack: dict, cues: list[dict], total: int) -> None:
+def _write_video_pack(work: Path, manifest: dict, pack: dict, cues: list[dict], total: int, lang: Lang) -> None:
     sheets = {s["id"]: s for s in manifest["sheets"]}
     frames = {f["idx"]: f for f in manifest["frames"]}
+    t = lang.t
+    a, b = fmt_time(pack["t0"]), fmt_time(pack["t1"])
     lines = [
-        f"# 理解包 {pack['id']} / {total:02d} · 视频 {fmt_time(pack['t0'])} – {fmt_time(pack['t1'])}",
+        t("u_title_video", id=pack["id"], total=total, a=a, b=b),
         "",
-        f"作品：{manifest['title']}（总时长 {fmt_time(manifest['duration'])}）",
+        t("u_work_video", title=manifest["title"], duration=fmt_time(manifest["duration"])),
         "",
-        "逐张查看下面的联系表（每张是按时间顺序排列的帧，格子下方标注 `#帧号  时间`），结合字幕，",
-        f"把 {fmt_time(pack['t0'])} – {fmt_time(pack['t1'])} 切成若干「片段」，记录发生了什么、情绪，以及观众会刷弹幕的「爆点」。",
+        t("u_intro_video", a=a, b=b),
         "",
-        "## 联系表",
+        t("u_sheets"),
     ]
     for sid in pack["sheets"]:
         s = sheets[sid]
-        lines += ["", f"### {sid} · {fmt_time(s['t0'])} – {fmt_time(s['t1'])}", f"图片：{(work / s['file']).as_posix()}"]
-        lines.append("帧：" + " · ".join(f"#{i} {fmt_time(frames[i]['t'])}" for i in s["frames"]))
+        lines += ["", f"### {sid} · {fmt_time(s['t0'])} – {fmt_time(s['t1'])}", t("u_image", path=(work / s["file"]).as_posix())]
+        lines.append(t("u_frames") + " · ".join(f"#{i} {fmt_time(frames[i]['t'])}" for i in s["frames"]))
         n_dup = sum(1 for f in manifest["frames"] if f.get("dup_of") and f.get("sheet") == sid)
         if n_dup:
-            lines.append(f"（另有 {n_dup} 帧和前一帧几乎一样，已省略：帧号不连续的地方是同一个画面持续了一段时间）")
+            lines.append(t("u_same_frames", n=n_dup))
         sc = subtitles.cues_between(cues, s["t0"], s["t1"])
         if sc:
-            lines.append("字幕：")
+            lines.append(t("u_subs"))
             lines += [f"[{fmt_time(c['start'])}] {c['text']}" for c in sc]
         else:
-            lines.append("字幕：（无）")
-    lines += ["", _part_format("video", pack, manifest), ""]
+            lines.append(t("u_no_subs"))
+    lines += ["", _part_format("video", pack, manifest, lang), ""]
     if int(pack["id"]) == total:
-        lines += [_meta_format(manifest), ""]
+        lines += [t("u_meta"), ""]
     (work / pack["file"]).parent.mkdir(parents=True, exist_ok=True)
     (work / pack["file"]).write_text("\n".join(lines), encoding="utf-8")
 
 
 # ---------------------------------------------------------------------- text
 
-def _prepare_text(src: Path, work: Path, title, pack_chars: int, part: dict | None = None) -> dict:
-    doc = part["contents"]["doc"] if part else textsrc.load_text(src)
+def _prepare_text(src: Path, work: Path, title, pack_chars: int, part: dict | None, lang: Lang) -> dict:
+    doc = part["contents"]["doc"] if part else textsrc.load_text(src, lang)
     if not doc["paragraphs"]:
         raise DanmakuError("文本里没有可用的段落")
     if part:
@@ -365,7 +375,8 @@ def _prepare_text(src: Path, work: Path, title, pack_chars: int, part: dict | No
     }
     if doc.get("skipped") and not part:
         manifest["skipped"] = doc["skipped"]
-    only = f"，这里只做其中 {len(part['chapters'])} 章" if part else ""
+    t = lang.t
+    only = t("u_only_text", n=len(part["chapters"])) if part else ""
     total = len(packs)
     for i, pk in enumerate(packs, 1):
         pid = f"{i:02d}"
@@ -373,23 +384,23 @@ def _prepare_text(src: Path, work: Path, title, pack_chars: int, part: dict | No
         meta = {"id": pid, "file": f"understand/pack-{pid}.md", "part": f"scenes/part-{pid}.json", "t0": t0, "t1": t1, "images": []}
         manifest["packs"].append(meta)
         lines = [
-            f"# 理解包 {pid} / {total:02d} · 正文 P{t0} – P{t1}",
+            t("u_title_text", id=pid, total=total, a=t0, b=t1),
             "",
-            f"作品：{manifest['title']}（共 {len(paras)} 段，约 {doc['chars']} 字{only}）",
+            t("u_work_text", title=manifest["title"], paras=len(paras), chars=doc["chars"], only=only),
             "",
-            "阅读下面编号的段落，把它们分成若干「片段」（几段到十几段一组），记录剧情、情绪和读者会发段评的「爆点」。",
+            t("u_intro_text"),
             "",
-            "## 正文",
+            t("u_text"),
             "",
         ]
         chap_titles = {c["start"]: c["title"] for c in doc["chapters"]}
         for p in pk["paras"]:
             if p["idx"] in chap_titles:
-                lines += [f"## 【{chap_titles[p['idx']]}】", ""]
+                lines += [t("u_chapter", title=chap_titles[p["idx"]]), ""]
             lines.append(f"[P{p['idx']}] {p['text']}")
-        lines += ["", _part_format("text", meta, manifest), ""]
+        lines += ["", _part_format("text", meta, manifest, lang), ""]
         if i == total:
-            lines += [_meta_format(manifest), ""]
+            lines += [t("u_meta"), ""]
         (work / meta["file"]).parent.mkdir(parents=True, exist_ok=True)
         (work / meta["file"]).write_text("\n".join(lines), encoding="utf-8")
     return manifest
@@ -397,7 +408,7 @@ def _prepare_text(src: Path, work: Path, title, pack_chars: int, part: dict | No
 
 # --------------------------------------------------------------------- comic
 
-def _prepare_comic(src: Path, work: Path, title, pack_pages: int, part: dict | None = None) -> dict:
+def _prepare_comic(src: Path, work: Path, title, pack_pages: int, part: dict | None, lang: Lang) -> dict:
     listing = part["contents"]["doc"] if part else comic_mod.list_pages(src)
     chapters = [dict(c, no=n) for n, c in enumerate(listing["chapters"], 1)]
     numbers = None
@@ -417,7 +428,8 @@ def _prepare_comic(src: Path, work: Path, title, pack_pages: int, part: dict | N
         for c in chapters:
             here = [p["page"] for p in pages if c["start"] <= p.get("source_page", p["page"]) <= c["end"]]
             manifest["chapters"].append({"title": c["title"], "start": here[0], "end": here[-1], "no": c["no"], "source_start": c["start"]})
-    only = f"，原作共 {len(listing['pages'])} 页，这里只做其中一部分" if part else ""
+    t = lang.t
+    only = t("u_only_comic", n=len(listing["pages"])) if part else ""
     opens = {c["start"]: c["title"] for c in manifest.get("chapters", [])}
     groups = [pages[i : i + pack_pages] for i in range(0, len(pages), pack_pages)]
     for i, g in enumerate(groups, 1):
@@ -425,21 +437,21 @@ def _prepare_comic(src: Path, work: Path, title, pack_pages: int, part: dict | N
         meta = {"id": pid, "file": f"understand/pack-{pid}.md", "part": f"scenes/part-{pid}.json", "t0": g[0]["page"], "t1": g[-1]["page"], "images": [p["file"] for p in g]}
         manifest["packs"].append(meta)
         lines = [
-            f"# 理解包 {pid} / {len(groups):02d} · 第 {meta['t0']} – {meta['t1']} 页",
+            t("u_title_comic", id=pid, total=len(groups), a=meta["t0"], b=meta["t1"]),
             "",
-            f"作品：{manifest['title']}（共 {len(pages)} 页{only}）",
+            t("u_work_comic", title=manifest["title"], pages=len(pages), only=only),
             "",
-            "逐页查看下面的漫画页面，按阅读顺序理解剧情，把页面分成若干「片段」，记录剧情、情绪和读者会刷弹幕的「爆点」。",
+            t("u_intro_comic"),
             "",
-            "## 页面",
+            t("u_pages"),
         ]
         for p in g:
             if p["page"] in opens:
-                lines += ["", f"## 【{opens[p['page']]}】"]
-            lines += ["", f"### 第 {p['page']} 页", f"图片：{(work / p['file']).as_posix()}"]
-        lines += ["", _part_format("comic", meta, manifest), ""]
+                lines += ["", t("u_chapter", title=opens[p["page"]])]
+            lines += ["", t("u_page", n=p["page"]), t("u_image", path=(work / p["file"]).as_posix())]
+        lines += ["", _part_format("comic", meta, manifest, lang), ""]
         if i == len(groups):
-            lines += [_meta_format(manifest), ""]
+            lines += [t("u_meta"), ""]
         (work / meta["file"]).parent.mkdir(parents=True, exist_ok=True)
         (work / meta["file"]).write_text("\n".join(lines), encoding="utf-8")
     return manifest
@@ -447,54 +459,11 @@ def _prepare_comic(src: Path, work: Path, title, pack_pages: int, part: dict | N
 
 # ------------------------------------------------------------------- formats
 
-def _part_format(kind: str, pack: dict, manifest: dict) -> str:
+_EXAMPLE = {"video": ('"00:00"', '"00:41"', '"00:12"'), "text": ("1", "8", "5"), "comic": ("1", "2", "2")}
+
+
+def _part_format(kind: str, pack: dict, manifest: dict, lang: Lang) -> str:
     unit = manifest["unit"]
-    a, b = fmt_pos(pack["t0"], unit), fmt_pos(pack["t1"], unit)
-    if kind == "video":
-        pos_hint = '"start"/"end"/"t" 用 "mm:ss" 字符串或秒数'
-        example_pos = ('"00:00"', '"00:41"', '"00:12"')
-        length_hint = "每个片段 15~60 秒"
-    elif kind == "text":
-        pos_hint = '"start"/"end"/"t" 填段落编号（整数，如 12 表示 P12）'
-        example_pos = ("1", "8", "5")
-        length_hint = "每个片段 3~15 段"
-    else:
-        pos_hint = '"start"/"end"/"t" 填页码（整数）'
-        example_pos = ("1", "2", "2")
-        length_hint = "每个片段 1~3 页"
-    moods = " / ".join(MOODS)
-    beats = " / ".join(BEAT_TYPES)
-    return f"""## 输出：{pack['part']}
-
-写一个 JSON 文件（只写 JSON，不要注释），覆盖 {a} – {b}，片段按顺序首尾相接，{length_hint}：
-
-```json
-{{"segments": [
-  {{"start": {example_pos[0]}, "end": {example_pos[1]}, "summary": "一两句话：发生了什么（给弹幕作者看的剧情笔记）",
-    "mood": "funny", "characters": ["角色名或外号"], "quotes": ["值得被复读的原台词"],
-    "beats": [{{"t": {example_pos[2]}, "type": "funny", "note": "爆点是什么，观众会怎么反应", "intensity": 2}}]}}
-]}}
-```
-
-- {pos_hint}
-- `mood` 可选：{moods}
-- `beats[].type` 可选：{beats}；`intensity` 1=小 2=中 3=名场面
-- 爆点要具体（谁做了什么、哪句台词），这是弹幕密度和反应类型的依据；平淡的片段可以没有爆点
-- `quotes` 只放原文里真的出现的台词/文字，没有就留空
-- 没有字幕时，凭画面推断人物关系和剧情，不确定就写“疑似”"""
-
-
-def _meta_format(manifest: dict) -> str:
-    return """## 全部理解包读完后：scenes/meta.json
-
-```json
-{"title": "作品名", "genre": "题材，如 动画/喜剧、悬疑电影、都市小说", "synopsis": "三五句话的剧情概要",
- "characters": [{"name": "角色名", "nicks": ["观众会叫的外号"], "desc": "一句话人设"}],
- "circles": ["通用", "二次元"], "audience": "主要观众是谁，他们的笑点和梗", "tone": "整体基调",
- "source_material": "", "romance": false}
-```
-
-- `circles` 从这些里选 1~3 个：通用 / 二次元 / 游戏 / 影视 / 鬼畜 / 体育 / 科技 / 生活 / 音乐 / 小说 / 美食
-- `source_material`：改编自哪部原著就写它的名字（如「原著小说《xxx》」），原创作品写空字符串 `""`。原著党弹幕看它
-- `romance`：有感情线/CP 向内容写 `true`，没有写 `false`。嗑 CP 的弹幕看它
-- 然后运行：`python scripts/danmaku.py scenes <工作目录>`"""
+    start, end, t = _EXAMPLE[kind]
+    return lang.t("u_part", part=pack["part"], a=lang.pos(pack["t0"], unit), b=lang.pos(pack["t1"], unit), length=lang.t("u_len_" + kind),
+                  start=start, end=end, t=t, pos=lang.t("u_pos_" + kind), moods=" / ".join(MOODS), beats=" / ".join(BEAT_TYPES))

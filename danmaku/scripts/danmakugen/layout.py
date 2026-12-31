@@ -51,11 +51,12 @@ def _real_first(record: dict) -> bool:
 
 def layout(records: list[dict], W: float, H: float, font_px: float, *, scroll_dur: float = 8.0, fixed_dur: float = 4.0,
            area: float = 1.0, line_ratio: float = 1.22, gap_px: float = 18.0, overlap: str = "allow",
-           time_key: str = "t", first: Callable[[dict], bool] | None = _real_first) -> list[Placed]:
+           time_key: str = "t", first: Callable[[dict], bool] | None = _real_first,
+           width: Callable[[str], float] = text_width) -> list[Placed]:
     """Place every comment in a lane. Records for which `first(record)` is true
     (by default real comments from a gap-fill) are placed before all others,
     so generated comments only take the room real ones leave free and never
-    push a real comment off screen."""
+    push a real comment off screen. `width`: of a text in em (Lang.width)."""
     line_h = font_px * line_ratio
     n_lanes = max(1, int((H * area) // line_h))
     n_fixed = max(1, int((H * 0.5) // line_h))
@@ -109,7 +110,7 @@ def layout(records: list[dict], W: float, H: float, font_px: float, *, scroll_du
         t = float(r[time_key])
         size_scale = (r.get("size", 25) or 25) / 25.0
         fpx = font_px * size_scale
-        w = text_width(r["text"]) * fpx + 4
+        w = width(r["text"]) * fpx + 4
         mode = int(r.get("mode", 1))
         if mode in (4, 5):
             lanes = fixed_lanes[mode]

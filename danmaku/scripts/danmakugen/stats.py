@@ -9,11 +9,11 @@ import math
 from pathlib import Path
 
 from .existing import parse_file
+from .lang import Lang, get_lang, plan_lang
 from .qc import dedupe_key
 from .util import DanmakuError, read_json, read_jsonl
 
 WHITE = 0xFFFFFF
-LEN_BUCKETS = [(1, 3), (4, 6), (7, 10), (11, 15), (16, 25), (26, 10**6)]
 
 
 # ------------------------------------------------------------------- basics
@@ -24,10 +24,10 @@ def load_set(path: str | Path) -> list[dict]:
     return recs
 
 
-def _length(r: dict) -> int:
+def _length(r: dict, lang: Lang) -> int:
     text = r.get("text")
     if text:
-        return len(str(text).strip())
+        return lang.size(str(text).strip())
     return int(r.get("len") or 0)  # a planned slot not written yet: its length hint
 
 
@@ -42,25 +42,32 @@ def _quantile(sorted_vals: list[int], q: float) -> float | None:
     return sorted_vals[i]
 
 
-def describe(records: list[dict], *, with_text: bool = True) -> dict:
+def same_language(records: list[dict], lang: Lang) -> bool:
+    """Are most of these comments in the language of the danmaku? If not, lengths mean nothing (a Chinese line is one English word)."""
+    return 2 * sum(1 for r in records if lang.fits(str(r.get("text", "")))) >= len(records)
+
+
+def describe(records: list[dict], *, with_text: bool = True, lang: str | Lang = "zh") -> dict:
     """Length, colour, position, size and repetition statistics.
 
     `with_text=False` for planned slots, whose texts are mostly not written yet."""
+    lang = get_lang(lang)
     n = len(records)
-    lens = sorted(_length(r) for r in records)
+    lens = sorted(_length(r, lang) for r in records)
     out: dict = {"count": n}
     out["lenMean"] = round(sum(lens) / n, 1) if n else None
     out["lenMedian"] = _quantile(lens, 0.5)
     out["lenP90"] = _quantile(lens, 0.9)
-    out["lenShortPct"] = _pct(sum(1 for x in lens if x <= 3), n)
-    out["lenLongPct"] = _pct(sum(1 for x in lens if x >= 16), n)
-    out["lenBuckets"] = {f"{a}-{b}" if b < 10**6 else f"{a}+": _pct(sum(1 for x in lens if a <= x <= b), n) for a, b in LEN_BUCKETS}
+    out["lenShortPct"] = _pct(sum(1 for x in lens if x <= lang.len_short), n)
+    out["lenLongPct"] = _pct(sum(1 for x in lens if x >= lang.len_long), n)
+    out["lenBuckets"] = {f"{a}+" if b >= 10**6 else f"{a}-{b}" if a < b else str(a): _pct(sum(1 for x in lens if a <= x <= b), n)
+                         for a, b in lang.len_buckets}
     out["colorPct"] = _pct(sum(1 for r in records if int(r.get("color", WHITE)) & 0xFFFFFF != WHITE), n)
     out["topPct"] = _pct(sum(1 for r in records if int(r.get("mode", 1)) == 5), n)
     out["bottomPct"] = _pct(sum(1 for r in records if int(r.get("mode", 1)) == 4), n)
     out["smallPct"] = _pct(sum(1 for r in records if int(r.get("size", 25) or 25) < 25), n)
     if with_text:
-        keys = [dedupe_key(str(r.get("text", ""))) for r in records]
+        keys = [dedupe_key(str(r.get("text", "")), lang) for r in records]
         counts: dict[str, int] = {}
         for k in keys:
             if k:
@@ -72,7 +79,7 @@ def describe(records: list[dict], *, with_text: bool = True) -> dict:
             first_text.setdefault(k, str(r.get("text", "")).strip())
         top = sorted((c, k) for k, c in counts.items() if c >= 2)
         top.sort(key=lambda x: (-x[0], x[1]))
-        out["topRepeats"] = [[first_text[k][:20], c] for c, k in top[:3]]
+        out["topRepeats"] = [[first_text[k][: 40 if lang.words else 20], c] for c, k in top[:3]]
     else:
         out["repeatPct"] = out["distinctPct"] = None
         out["topRepeats"] = []
@@ -114,13 +121,15 @@ def check_window(kind: str, n_bins: int) -> int:
 
 # --------------------------------------------------------------- style-from
 
-def style_from(path: str | Path) -> dict:
-    """What `plan --style-from` feeds the planner, measured from real danmaku."""
+def style_from(path: str | Path, lang: str | Lang = "zh") -> dict:
+    """What `plan --style-from` feeds the planner, measured from real danmaku.
+    `lang` is the language of the plan; danmaku in another one say nothing about lengths."""
+    lang = get_lang(lang)
     recs = load_set(path)
     if len(recs) < 20:
         raise DanmakuError(f"参考弹幕只有 {len(recs)} 条，太少了，统计不出风格（至少 20 条）")
-    d = describe(recs)
-    return {"file": str(path), "count": d["count"], "medianLen": d["lenMedian"],
+    d = describe(recs, lang=lang)
+    return {"file": str(path), "count": d["count"], "medianLen": d["lenMedian"] if same_language(recs, lang) else None,
             "top": round((d["topPct"] or 0) / 100, 4), "bottom": round((d["bottomPct"] or 0) / 100, 4),
             "color": round((d["colorPct"] or 0) / 100, 4), "small": round((d["smallPct"] or 0) / 100, 4),
             "repeatPct": d["repeatPct"]}
@@ -128,35 +137,20 @@ def style_from(path: str | Path) -> dict:
 
 # -------------------------------------------------------------------- check
 
-LABELS = [
-    ("count", "条数", ""),
-    ("rate", "密度", ""),
-    ("densityR", "密度和剧情强度的相关系数 r", ""),
-    ("peakPct", "最强 1/4 时段里的弹幕占比", "%"),
-    ("refTimeR", "和参考弹幕的时间分布相关系数 r", ""),
-    ("lenMean", "平均长度（字）", ""),
-    ("lenMedian", "长度中位数", ""),
-    ("lenP90", "长度 P90", ""),
-    ("lenShortPct", "≤3 字的占比", "%"),
-    ("lenLongPct", "≥16 字的占比", "%"),
-    ("lenBuckets", "长度分布", ""),
-    ("colorPct", "彩色弹幕占比", "%"),
-    ("topPct", "顶部弹幕占比", "%"),
-    ("bottomPct", "底部弹幕占比", "%"),
-    ("smallPct", "小字号占比", "%"),
-    ("repeatPct", "重复率（同一句出现两次以上的弹幕占比）", "%"),
-    ("distinctPct", "不同文本占比", "%"),
-    ("topRepeats", "最常重复的", ""),
-]
+METRICS = {  # -> its unit; the names are the m_* strings of the language
+    "count": "", "rate": "", "densityR": "", "peakPct": "%", "refTimeR": "", "lenMean": "", "lenMedian": "", "lenP90": "",
+    "lenShortPct": "%", "lenLongPct": "%", "lenBuckets": "", "colorPct": "%", "topPct": "%", "bottomPct": "%", "smallPct": "%",
+    "repeatPct": "%", "distinctPct": "%", "topRepeats": "",
+}
 
 
-def _fmt(v, unit: str) -> str:
+def _fmt(v, unit: str, lang: Lang) -> str:
     if v is None:
         return "-"
     if isinstance(v, dict):
         return " ".join(f"{k}:{'-' if x is None else x}%" for k, x in v.items())
     if isinstance(v, list):
-        return "、".join(f"{t}×{c}" for t, c in v) or "（无）"
+        return lang.t("list").join(f"{t}×{c}" for t, c in v) or lang.t("c_none")
     return f"{v}{unit}"
 
 
@@ -175,6 +169,8 @@ def check(work: str | Path, *, reference: str | Path | None = None, which: str =
     kind = manifest["kind"]
     span1 = float(manifest["span"][1])
     plan_data = read_json(work / "plan.json") if (work / "plan.json").exists() else {}
+    lang = plan_lang(work, plan_data)
+    tr = lang.t
     real = read_jsonl(work / "existing.jsonl") if plan_data.get("existing") and (work / "existing.jsonl").exists() else []
     if which not in ("new", "merged"):
         raise DanmakuError(f"未知的 --set：{which}（new / merged）")
@@ -190,7 +186,7 @@ def check(work: str | Path, *, reference: str | Path | None = None, which: str =
             if not plan_data.get("existing"):
                 raise DanmakuError("这个工作目录的 plan 没有用 --existing，没有可合并的真实弹幕")
             records = real + records
-        label = "合并后（真实 + 新）" if which == "merged" else "新弹幕"
+        label = tr("c_merged") if which == "merged" else tr("c_new")
     if not records:
         if real and which == "new" and not input_file:
             raise DanmakuError("没有新弹幕（真实弹幕已经达到目标密度）；检查真实弹幕加新弹幕用 --set merged")
@@ -208,17 +204,17 @@ def check(work: str | Path, *, reference: str | Path | None = None, which: str =
         comp = load_set(reference)
         if not comp:
             raise DanmakuError("参考弹幕是空的")
-        against, comp_label, comp_text = "reference", f"参考（{Path(reference).name}）", True
+        against, comp_label, comp_text = "reference", tr("c_reference", x=Path(reference).name), True
     else:
         if not plan_data:
             raise DanmakuError("没有 plan.json：先运行 plan，或用 --reference 指定参考弹幕")
         comp = list(plan_data.get("slots", []))
         if which == "merged" and not input_file:
             comp = real + comp
-        against, comp_label, comp_text = "plan", "计划", False
+        against, comp_label, comp_text = "plan", tr("c_plan"), False
 
     def measure(recs: list[dict], with_text: bool) -> dict:
-        d = describe(recs, with_text=with_text)
+        d = describe(recs, with_text=with_text, lang=lang)
         inside = [r for r in recs if _in_span(r, kind, span1)]
         wc = window_counts(inside, kind, n_bins, window)
         d["_windows"] = wc
@@ -235,8 +231,9 @@ def check(work: str | Path, *, reference: str | Path | None = None, which: str =
     expected_peak = _pct(int(round(1000 * sum(v for i, v in enumerate(inten) if i in peak_idx))), int(round(1000 * sum(inten))))
 
     metrics = []
-    lines = ["指标：" + label + " | " + comp_label]
-    for key, name, u in LABELS:
+    lines = [tr("c_head", a=label, b=comp_label)]
+    for key, u in METRICS.items():
+        name = tr("m_" + key)
         va, vb = a.get(key), b.get(key)
         if key == "refTimeR" and not reference:
             continue
@@ -244,29 +241,30 @@ def check(work: str | Path, *, reference: str | Path | None = None, which: str =
         if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and not isinstance(va, bool):
             row["delta"] = round(va - vb, 2)
         if key == "count" and (a["outside"] or b["outside"]):
-            row["note"] = f"超出作品范围、不计入密度的：{a['outside']} | {b['outside']}"
+            row["note"] = tr("c_outside", a=a["outside"], b=b["outside"])
         elif key == "peakPct":
-            row["note"] = f"完全按剧情强度分布时约为 {expected_peak}%"
+            row["note"] = tr("c_peak", x=expected_peak)
         elif key == "refTimeR":
-            row["note"] = "参考弹幕和这部作品是同一部时才有意义"
+            row["note"] = tr("c_same_work")
         elif key == "rate":
-            row["note"] = {"video": "条/分钟", "text": "条/段", "comic": "条/页"}[kind]
+            row["note"] = tr("c_rate_" + kind)
         elif against == "plan" and key.startswith("len"):
-            row["note"] = "计划这一列：已有文字的按文字算，待写的按约定字数算"
+            row["note"] = tr("c_plan_len")
         metrics.append(row)
-        line = f"{name}：{_fmt(va, u)} | {_fmt(vb, u)}"
+        line = tr("c_line", name=name, a=_fmt(va, u, lang), b=_fmt(vb, u, lang))
         if row.get("note") and key in ("count", "peakPct", "rate", "refTimeR"):
-            line += f"（{row['note']}）"
+            line += tr("c_note", x=row["note"])
         lines.append(line)
     notes = []
     if against == "plan":
-        notes.append("没给 --reference，和计划比：计划里待写的弹幕还没有文字，重复率等文字指标只有本组一列")
+        notes.append(tr("c_no_reference"))
+    elif not same_language(comp, lang):
+        notes.append(tr("c_other_language"))
     if which == "merged" and against == "reference":
-        notes.append("合并后的一组里本来就包含真实弹幕，和同一份真实弹幕比会偏像；看新弹幕的风格用 --set new")
-    win_label = f"{window} 秒" if kind == "video" else (f"{window} 段" if kind == "text" else f"{window} 页")
+        notes.append(tr("c_includes_real"))
     return {"set": which if not input_file else "input", "against": against, "label": label, "compareLabel": comp_label,
-            "count": len(records), "window": win_label, "metrics": metrics, "table": lines, "notes": notes,
-            "next": "逐项对照：差得多的指标可以调 --density、改写法或用 --style-from 参考真实弹幕再 plan"}
+            "count": len(records), "window": tr("c_win_" + kind, n=window), "metrics": metrics, "table": lines, "notes": notes,
+            "next": tr("c_next")}
 
 
 def _in_span(r: dict, kind: str, span1: float) -> bool:

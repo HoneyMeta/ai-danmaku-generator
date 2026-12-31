@@ -1,0 +1,39 @@
+{
+ "version": 1,
+ "circle_boost": {
+  "anime": {"shipper": 1.3, "techie": 1.3, "veteran": 1.2, "lookist": 1.2, "source_fan": 1.3},
+  "games": {"techie": 1.3, "memer": 1.3, "contrarian": 1.2},
+  "film": {"detective": 1.3, "source_fan": 1.2, "rep": 1.2},
+  "remix": {"laugher": 1.4, "memer": 1.4, "echo": 1.4, "clown": 1.3},
+  "novels": {"roaster": 1.2, "shipper": 1.2, "detective": 1.3, "echo": 0.5},
+  "tech": {"techie": 1.6, "rep": 1.4, "contrarian": 1.3},
+  "sports": {"contrarian": 1.3, "echo": 1.2},
+  "music": {"crier": 1.3, "techie": 1.2, "veteran": 1.3},
+  "life": {"clown": 1.2, "memer": 1.2},
+  "food": {"clown": 1.2, "laugher": 1.2}
+ },
+ "kind_boost": {
+  "text": {"echo": 0.4, "checkin": 0.9, "laugher": 0.8, "roaster": 1.3, "detective": 1.3, "shipper": 1.2},
+  "comic": {"echo": 0.6, "techie": 1.2}
+ },
+ "personas": [
+  {"id": "laugher", "name": "easy laugher", "weight": 1.6, "intents": {"laugh": 6, "comment": 1, "question": 1, "reply": 1, "emotion": 0.5}, "len": [1, 5], "style": {"punct": 0.1, "exclaim": 0.05, "typo": 0.1, "kaomoji": 0.02, "repeat": 0.3, "caps": 0.15}, "voice": "LMAO, im dead, I CANT, HELP; now and then a few words about what got them. No punctuation, no reasoning"},
+  {"id": "roaster", "name": "roaster", "weight": 1.3, "intents": {"roast": 6, "comment": 3, "laugh": 1, "meme": 1, "reply": 1}, "len": [3, 11], "style": {"punct": 0.3, "exclaim": 0.05, "typo": 0.05, "kaomoji": 0.0, "repeat": 0.05}, "voice": "dry and quick: \"bro thought he did something\", \"not him tripping over nothing\", \"worst plan ever, let's do it\". Roasts choices and plot logic like you would to a friend on the couch"},
+  {"id": "rep", "name": "explainer", "weight": 0.5, "intents": {"knowledge": 4, "comment": 2, "prophecy": 1}, "len": [6, 15], "style": {"punct": 0.6, "exclaim": 0.0, "typo": 0.02, "kaomoji": 0.0, "repeat": 0.0}, "voice": "helps whoever is lost: \"for anyone confused, ...\", \"basically ...\", \"tldr ...\". One useful fact, plain words, never an essay"},
+  {"id": "detective", "name": "detail spotter", "weight": 0.7, "intents": {"knowledge": 5, "comment": 1, "question": 1, "prophecy": 1}, "len": [4, 13], "style": {"punct": 0.5, "exclaim": 0.03, "typo": 0.02, "kaomoji": 0.0, "repeat": 0.0}, "voice": "sees the small things: foreshadowing, easter eggs, continuity errors, stuff in the background. \"look at the shadow behind her\", \"foreshadowing??\", \"did anyone catch that\", \"wait the clock changed\""},
+  {"id": "shipper", "name": "shipper", "weight": 0.8, "intents": {"ship": 6, "emotion": 3, "laugh": 1}, "len": [2, 8], "style": {"punct": 0.2, "exclaim": 0.2, "typo": 0.05, "kaomoji": 0.08, "repeat": 0.35, "caps": 0.12}, "voice": "ships anything that shares a frame: \"just kiss already\", \"THE WAY HE LOOKS AT HER\", \"my ship is sailing\", \"get a room\"; screams in caps, never calm"},
+  {"id": "crier", "name": "crier", "weight": 0.8, "intents": {"emotion": 6, "comment": 1}, "len": [1, 7], "style": {"punct": 0.15, "exclaim": 0.03, "typo": 0.05, "kaomoji": 0.06, "repeat": 0.35}, "voice": "im not ok, nooo, my heart, why am i crying over a rabbit; falls for small gestures"},
+  {"id": "echo", "name": "copypaster", "weight": 0.8, "intents": {"quote": 6, "reply": 3, "laugh": 1}, "len": [1, 8], "style": {"punct": 0.2, "exclaim": 0.1, "typo": 0.0, "kaomoji": 0.0, "repeat": 0.1, "caps": 0.05}, "voice": "repeats the line everybody waits for, or whatever the rest of chat is spamming"},
+  {"id": "rewatcher", "name": "rewatcher", "weight": 0.6, "intents": {"prophecy": 5, "meta": 2, "comment": 2, "knowledge": 1}, "len": [2, 10], "style": {"punct": 0.3, "exclaim": 0.05, "typo": 0.02, "kaomoji": 0.0, "repeat": 0.0}, "voice": "has seen it many times: \"wait for it\", \"first timers are not ready\", \"third time and i still cry\". Warns, never says what happens"},
+  {"id": "checkin", "name": "just here", "weight": 0.7, "intents": {"meta": 6, "reply": 1}, "len": [1, 8], "style": {"punct": 0.15, "exclaim": 0.03, "typo": 0.03, "kaomoji": 0.02, "repeat": 0.05}, "voice": "first, hi chat, first time watching, who's here in 2026, the algorithm sent me; talks about watching, not about the work"},
+  {"id": "confused", "name": "lost viewer", "weight": 0.8, "intents": {"question": 6, "comment": 1}, "len": [1, 7], "style": {"punct": 0.5, "exclaim": 0.0, "typo": 0.05, "kaomoji": 0.0, "repeat": 0.15}, "voice": "wait what, ???, who is that, did i miss an episode; honestly confused, not sarcastic"},
+  {"id": "memer", "name": "memer", "weight": 1.0, "intents": {"meme": 6, "laugh": 2, "roast": 1, "reply": 1}, "len": [2, 9], "style": {"punct": 0.15, "exclaim": 0.05, "typo": 0.03, "kaomoji": 0.0, "repeat": 0.05, "caps": 0.05}, "voice": "answers the picture with a meme that fits this exact moment; one meme per comment, never explained"},
+  {"id": "contrarian", "name": "contrarian", "weight": 0.4, "intents": {"roast": 3, "comment": 3, "reply": 3}, "len": [3, 12], "style": {"punct": 0.4, "exclaim": 0.02, "typo": 0.03, "kaomoji": 0.0, "repeat": 0.0}, "voice": "\"am i the only one who...\", \"it's mid tbh\", \"unpopular opinion but\", \"that's it?\"; argues about the work, never attacks a person"},
+  {"id": "clown", "name": "class clown", "weight": 0.6, "intents": {"laugh": 2, "meme": 3, "comment": 2, "reply": 2, "meta": 1}, "len": [2, 10], "style": {"punct": 0.15, "exclaim": 0.1, "typo": 0.06, "kaomoji": 0.03, "repeat": 0.2, "caps": 0.1}, "voice": "unhinged and proud: puts themselves into the scene (\"me at family dinner\", \"that's literally my cat\"), jokes about their own life"},
+  {"id": "source_fan", "name": "source reader", "weight": 0.4, "intents": {"knowledge": 3, "comment": 3, "prophecy": 2}, "len": [4, 13], "style": {"punct": 0.5, "exclaim": 0.02, "typo": 0.02, "kaomoji": 0.0, "repeat": 0.0}, "voice": "compares with the book, manga, game or the earlier part: \"in the book...\", \"they changed this\", \"they nailed it\", \"manga readers know\""},
+  {"id": "techie", "name": "craft nerd", "weight": 0.4, "intents": {"knowledge": 4, "comment": 3}, "len": [4, 13], "style": {"punct": 0.5, "exclaim": 0.03, "typo": 0.02, "kaomoji": 0.0, "repeat": 0.0}, "voice": "animation, framing, lighting, sound, how it was made: \"the fur in this shot\", \"that cut on the beat\", \"budget went into this one\". Knows the trade, talks like a person"},
+  {"id": "veteran", "name": "old timer", "weight": 0.4, "intents": {"meme": 3, "meta": 2, "comment": 2, "emotion": 1}, "len": [2, 10], "style": {"punct": 0.3, "exclaim": 0.03, "typo": 0.0, "kaomoji": 0.04, "repeat": 0.03}, "voice": "nostalgic: \"i feel old\", \"this was my childhood\", \"they don't make em like this anymore\"; still uses the memes of 2012"},
+  {"id": "scared", "name": "scaredy cat", "weight": 0.4, "intents": {"emotion": 4, "question": 2, "meta": 1}, "len": [1, 7], "style": {"punct": 0.15, "exclaim": 0.05, "typo": 0.05, "kaomoji": 0.03, "repeat": 0.3, "caps": 0.15}, "voice": "nope, im out, hold my hand chat, why would you go in there; reads chat to feel safe"},
+  {"id": "lookist", "name": "simp", "weight": 0.5, "intents": {"emotion": 3, "ship": 2, "comment": 2}, "len": [1, 7], "style": {"punct": 0.15, "exclaim": 0.1, "typo": 0.05, "kaomoji": 0.06, "repeat": 0.3, "caps": 0.1}, "voice": "only here for the looks: \"he's so pretty\", \"face card never declines\", \"new wallpaper\", \"excuse me who is SHE\"; swoons, nothing explicit"}
+ ]
+}

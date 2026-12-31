@@ -15,6 +15,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from .lang import Lang, get_lang
 from .util import DanmakuError, parse_jsonl_text
 
 EXISTING = "existing"
@@ -332,12 +333,14 @@ def generated_hash(h: str | None) -> str:
     return GENERATED_HASH_PREFIX + (h[-6:] if h else "000000")
 
 
-def quote_for_pack(text: str, limit: int = 30) -> str:
+def quote_for_pack(text: str, limit: int | None = None, lang: str | Lang = "zh") -> str:
     """A real comment shown inside a fill pack: one line, no control characters,
-    no 「」 that could end the quote early, cut to `limit` characters."""
+    no 「」 that could end the quote early, cut to `limit` characters (lang.pack_quote)."""
+    lang = get_lang(lang)
+    limit = limit or lang.pack_quote
     t = _CTRL.sub(" ", str(text))
     t = re.sub(r"\s+", " ", t).strip()
-    t = t.replace("「", "“").replace("」", "”")
+    t = t.replace(lang.t("open"), lang.t("inner")[0]).replace(lang.t("close"), lang.t("inner")[1])
     if len(t) > limit:
         t = t[:limit] + "…"
     return t

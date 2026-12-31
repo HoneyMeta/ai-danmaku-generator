@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from . import epub
-from .util import read_text_auto
+from .lang import Lang, get_lang
 
 TEXT_EXTS = {".txt", ".md", ".markdown", ".text"}
 
@@ -20,21 +20,28 @@ CHAPTER = re.compile(
 _MD_HEADING = re.compile(r"^\s*#{1,6}\s+(.+)$")
 
 
-def load_text(path: str | Path, max_paragraph_chars: int = 400) -> dict:
+def load_text(path: str | Path, lang: str | Lang = "zh") -> dict:
+    lang = get_lang(lang)
     if Path(path).suffix.lower() in epub.EPUB_EXTS:
-        return epub.load_novel(path, lambda text: _split_long(text, max_paragraph_chars))
-    raw = read_text_auto(path)
+        return epub.load_novel(path, lambda text: _split_long(text, lang))
+    raw = lang.read_text(path)
     raw = raw.replace("\r\n", "\n").replace("\r", "\n").replace("　", " ")
     lines = [ln.strip() for ln in raw.split("\n")]
+    if lang.words:
+        lines = _unwrap(lines)
     paragraphs: list[dict] = []
     chapters: list[dict] = []
     title = Path(path).stem
+
+    def is_heading(line: str) -> bool:
+        return bool(CHAPTER.match(line) or re.match(lang.chapter, line))
+
     buf: list[str] = []
     # a short first line without sentence punctuation is the book title, not a paragraph
     first = next((i for i, ln in enumerate(lines) if ln), None)
     if first is not None:
         head = lines[first].strip("#《》 ").strip()
-        if head and len(head) <= 30 and not re.search(r"[。，！？!?,.：:“”\"]", head) and not CHAPTER.match(lines[first]):
+        if head and len(head) <= lang.title_max and not re.search(r"[。，！？!?,.：:“”\"]", head) and not is_heading(lines[first]):
             title = head
             lines[first] = ""
 
@@ -43,7 +50,7 @@ def load_text(path: str | Path, max_paragraph_chars: int = 400) -> dict:
             text = "".join(buf).strip()
             buf.clear()
             if text:
-                for piece in _split_long(text, max_paragraph_chars):
+                for piece in _split_long(text, lang):
                     paragraphs.append({"idx": len(paragraphs) + 1, "text": piece, "chapter": max(0, len(chapters) - 1)})
 
     for ln in lines:
@@ -54,7 +61,7 @@ def load_text(path: str | Path, max_paragraph_chars: int = 400) -> dict:
         mh = _MD_HEADING.match(ln)
         if mh:
             heading = mh.group(1).strip()
-        elif CHAPTER.match(ln) and len(ln) <= 40:
+        elif is_heading(ln) and len(ln) <= lang.heading_max:
             heading = ln.strip("# ").strip()
         if heading:
             flush()
@@ -98,10 +105,29 @@ def select_chapters(doc: dict, numbers: list[int]) -> dict:
     return dict(doc, paragraphs=paragraphs, chapters=chapters, chars=sum(len(p["text"]) for p in paragraphs))
 
 
-def _split_long(text: str, limit: int) -> list[str]:
+def _unwrap(lines: list[str]) -> list[str]:
+    """Plain-text English books often break every line at some 70 characters and end a paragraph with an empty line."""
+    blocks, cur = [], []
+    for ln in [*lines, ""]:
+        if ln:
+            cur.append(ln)
+        elif cur:
+            blocks.append(cur)
+            cur = []
+    full = sum(1 for b in blocks for ln in b[:-1] if len(ln) >= 50)  # a line that was broken is nearly full
+    broken = sum(len(b) - 1 for b in blocks)
+    if not broken or max(map(len, lines)) > 90 or full < 0.6 * broken:
+        return lines
+    return [ln for b in blocks for ln in (" ".join(b), "")]
+
+
+def _split_long(text: str, lang: Lang) -> list[str]:
+    limit = lang.para_max
     if len(text) <= limit:
         return [text]
-    parts = re.split(r"(?<=[。！？!?…」”])", text)
+    parts = re.split(lang.sentence, text)
+    if lang.words:  # split at the spaces, so put them back
+        parts = [p + " " for p in parts[:-1]] + parts[-1:]
     out: list[str] = []
     cur = ""
     for p in parts:
@@ -114,4 +140,4 @@ def _split_long(text: str, limit: int) -> list[str]:
             cur += p
     if cur:
         out.append(cur)
-    return out
+    return [p.strip() for p in out] if lang.words else out

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-danmaku-generator"
-version = "0.5.0"
-description = "AI 弹幕生成器：给视频、小说、漫画自动生成以假乱真的 B 站弹幕和段评。Danmaku (bullet comment) generator: Agent Skill + Python library."
+version = "0.6.0"
+description = "AI 弹幕生成器：给视频、小说、漫画自动生成以假乱真的 B 站弹幕和段评，也能写英文和日文弹幕。Danmaku (bullet comment) generator in Chinese, English and Japanese: Agent Skill + Python library."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -32,15 +32,15 @@ Homepage = "https://github.com/HoneyMeta/ai-danmaku-generator"
 danmaku = "danmakugen.cli:main"
 
 [tool.setuptools]
-packages = ["danmakugen", "danmakugen.exporters", "danmakugen.llm", "danmakugen.data", "danmakugen.references"]
+packages = ["danmakugen", "danmakugen.exporters", "danmakugen.lang", "danmakugen.llm", "danmakugen.data", "danmakugen.references"]
 
 [tool.setuptools.package-dir]
 "danmakugen" = "danmaku/scripts/danmakugen"
 "danmakugen.references" = "danmaku/references"
 
 [tool.setuptools.package-data]
-"danmakugen.data" = ["*.json", "*.jsonl"]
-"danmakugen.references" = ["*.md"]
+"danmakugen.data" = ["*.json", "*.jsonl", "*/*.json", "*/*.jsonl"]
+"danmakugen.references" = ["*.md", "*/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -141,13 +141,14 @@ def parse_time(value: Any) -> float:
     return total
 
 
-def fmt_pos(t: float, unit: str) -> str:
+def fmt_pos(t: float, unit: str, page: str = "第{n}页") -> str:
+    """`page`: how the language of the output writes a page number (Lang.pos fills it in)."""
     if unit == "s":
         return fmt_time(t)
     if unit == "para":
         return f"P{int(t)}"
     if unit == "page":
-        return f"第{int(t)}页"
+        return page.format(n=int(t))
     return str(t)
 
 

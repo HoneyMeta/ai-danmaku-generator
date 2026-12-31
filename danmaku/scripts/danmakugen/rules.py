@@ -10,16 +10,15 @@ import re
 from functools import lru_cache
 
 from . import personas
+from .lang import Lang, get_lang
 from .util import data_path
 
 RULE_CAPABLE = {"laugh", "emotion", "hype", "question", "quote", "meta", "reply", "prophecy"}
 
-_TYPO = [("的", "滴"), ("吗", "嘛"), ("没有", "木有"), ("怎么", "咋"), ("什么", "啥"), ("这样", "酱"), ("好像", "好想"), ("在", "再")]
 
-
-@lru_cache(maxsize=1)
-def templates() -> dict:
-    return json.loads(data_path("templates.json").read_text(encoding="utf-8"))
+@lru_cache(maxsize=None)
+def templates(lang: str | Lang = "zh") -> dict:
+    return json.loads(data_path(get_lang(lang).folder + "templates.json").read_text(encoding="utf-8"))
 
 
 def _weighted(rng: random.Random, items: list) -> str:
@@ -32,28 +31,21 @@ def _weighted(rng: random.Random, items: list) -> str:
     return items[-1][0]
 
 
-def haha(rng: random.Random) -> str:
-    style = rng.random()
-    n = int(3 + (rng.random() ** 1.5) * 16)
-    if style < 0.78:
-        return "哈" * n
-    if style < 0.88:
-        return "h" * max(4, n // 2)
-    if style < 0.94:
-        return "哈哈哈哈" + "哈" * rng.randint(0, 6) + rng.choice(["嗝", "哈哈", "？", ""])
-    return "2333" + "3" * rng.randint(0, 6)
+def bucket_for(slot: dict, kind: str, lang: str | Lang = "zh") -> str:
+    """The list of templates for a slot. "ending_text" or "_comic" stand in for "ending" and "_" in novels and comics."""
+    tpl = templates(lang).get(slot["intent"], {})
+    bucket = _bucket(slot, tpl)
+    own = f"{bucket.strip('_')}_{kind}"
+    return own if own in tpl else bucket
 
 
-def bucket_for(slot: dict, kind: str) -> str:
+def _bucket(slot: dict, tpl: dict) -> str:
     intent = slot["intent"]
     beat = slot.get("beat") or {}
     mood = beat.get("type") or slot.get("mood") or "_"
-    tpl = templates().get(intent, {})
     if intent == "meta":
         pos = slot.get("position")
-        if pos in ("opening", "ending"):
-            return f"{pos}_text" if kind == "text" else pos
-        return "_"
+        return pos if pos in ("opening", "ending") else "_"
     if intent == "reply":
         target = slot.get("reply_intent")
         if target == "prophecy":
@@ -77,21 +69,28 @@ def bucket_for(slot: dict, kind: str) -> str:
     return "_"
 
 
-def fill_placeholders(rng: random.Random, template: str, ctx: dict) -> str | None:
+def _put(template: str, key: str, value: str) -> str:
+    """Replace a placeholder. The laughing w of "{char}www" keeps its distance from a name in Latin letters."""
+    if value[-1:].isascii() and value[-1:].isalpha():
+        template = template.replace(key + "w", key + " w")
+    return template.replace(key, value)
+
+
+def fill_placeholders(rng: random.Random, template: str, ctx: dict, lang: str | Lang = "zh") -> str | None:
     out = template
     if "{haha}" in out:
-        out = out.replace("{haha}", haha(rng))
+        out = out.replace("{haha}", get_lang(lang).laugh(rng))
     if "{char}" in out:
         chars = ctx.get("chars") or []
         if not chars:
             return None
-        out = out.replace("{char}", rng.choice(chars))
+        out = _put(out, "{char}", rng.choice(chars))
     if "{quote}" in out:
         q = ctx.get("quote")
         if not q:
             return None
         q = re.sub(r"[。，、；：,.;:]+$", "", q.strip()) or q  # keep ！？… — “给的？！！” reads naturally
-        out = out.replace("{quote}", q)
+        out = _put(out, "{quote}", q)
     if "{prev}" in out:
         p = ctx.get("prev")
         if not p:
@@ -102,80 +101,83 @@ def fill_placeholders(rng: random.Random, template: str, ctx: dict) -> str | Non
     return out
 
 
-def rule_text(rng: random.Random, slot: dict, ctx: dict, kind: str) -> str | None:
+def rule_text(rng: random.Random, slot: dict, ctx: dict, kind: str, lang: str | Lang = "zh") -> str | None:
     intent = slot["intent"]
-    tpl = templates().get(intent)
+    tpl = templates(lang).get(intent)
     if not tpl:
         return None
-    bucket = bucket_for(slot, kind)
+    bucket = bucket_for(slot, kind, lang)
     items = list(tpl.get(bucket) or tpl.get("_") or [])
     if not items:
         return None
     heavy = bucket in _HEAVY or slot.get("mood") in _HEAVY
+    faces = templates(lang).get("kaomoji_" + bucket)  # those that go with tears, where the language has them
     for _ in range(8):
         t = _weighted(rng, items)
-        txt = fill_placeholders(rng, t, ctx)
+        txt = fill_placeholders(rng, t, ctx, lang)
         if txt:
-            return apply_style(rng, txt, slot.get("persona", "laugher"), intent, cute_ok=not heavy)
+            return apply_style(rng, txt, slot.get("persona", "laugher"), intent, cute_ok=not heavy, lang=lang, faces=faces)
     # fall back to the default bucket
     if bucket != "_" and tpl.get("_"):
         for _ in range(6):
-            txt = fill_placeholders(rng, _weighted(rng, tpl["_"]), ctx)
+            txt = fill_placeholders(rng, _weighted(rng, tpl["_"]), ctx, lang)
             if txt:
-                return apply_style(rng, txt, slot.get("persona", "laugher"), intent, cute_ok=not heavy)
+                return apply_style(rng, txt, slot.get("persona", "laugher"), intent, cute_ok=not heavy, lang=lang, faces=faces)
     return None
 
 
-_TRAIL_PUNCT = re.compile(r"[。，,.]+$")
 _HEAVY = {"angry", "scary", "gross", "tense", "sad"}
-# characters people actually stretch when typing fast (啊啊啊 / 哭哭 / 冲冲冲); 是是是 or 体体 read as a bug
-_STRETCHABLE = set("啊哈呜嘤草死爱冲好哭吼嗷哇呀诶欸哦噢嗯唔嘿呃啦嗷耶")
 
 
-def apply_style(rng: random.Random, text: str, persona_id: str, intent: str, cute_ok: bool = True) -> str:
+def apply_style(rng: random.Random, text: str, persona_id: str, intent: str, cute_ok: bool = True, lang: str | Lang = "zh",
+                faces: list[str] | None = None) -> str:
+    lang = get_lang(lang)
     try:
-        style = personas.get(persona_id).get("style", {})
+        style = personas.get(persona_id, lang).get("style", {})
     except KeyError:
         style = {}
-    t = _TRAIL_PUNCT.sub("", text)
+    t = re.sub(lang.trailing, "", text)
     if intent in ("question",):
         return t
     if rng.random() > style.get("punct", 0.3):
         t = re.sub(r"[！!]+$", "", t) or t
-    if rng.random() < style.get("exclaim", 0.1) and not re.search(r"[？?！!]$", t):
-        t += rng.choice(["！", "！！", "!!!", "！！！"])
+    if rng.random() < style.get("exclaim", 0.1) and not re.search(lang.final, t):
+        t += rng.choice(lang.exclaim)
     if intent == "quote":  # a quote is copied, not restyled
         return t
-    if rng.random() < style.get("repeat", 0.0) and t and t[-1] in _STRETCHABLE and len(t) <= 8:
+    if rng.random() < style.get("repeat", 0.0) and len(t) <= lang.stretch_max and re.search(lang.stretch, t):
         t += t[-1] * rng.randint(1, 3)
     if rng.random() < style.get("typo", 0.0):
-        for a, b in _TYPO:
-            if a in t:
-                t = t.replace(a, b, 1)
+        for a, b in lang.typos:
+            if re.search(a, t):
+                t = re.sub(a, b, t, count=1)
                 break
-    if cute_ok and rng.random() < style.get("kaomoji", 0.0):  # no (*/ω＼*) after 我拳头硬了
-        t += rng.choice(templates().get("kaomoji", ["QAQ"]))
+    if (cute_ok or faces) and rng.random() < style.get("kaomoji", 0.0):  # no (*/ω＼*) after 我拳头硬了
+        t += rng.choice(faces or templates(lang).get("kaomoji", ["QAQ"]))
+    if style.get("caps") and intent in ("laugh", "hype", "emotion") and rng.random() < style["caps"]:
+        t = t.upper()
     return t
 
 
-def clean_llm_text(text: str) -> str:
+def clean_llm_text(text: str, lang: str | Lang = "zh") -> str:
     t = str(text or "").strip().strip('"').strip("“”").strip()
     t = re.sub(r"\s+", " ", t)
-    t = _TRAIL_PUNCT.sub("", t)
-    return t
+    return re.sub(get_lang(lang).trailing, "", t)
 
 
-def quote_fragment(rng: random.Random, paragraph: str, max_len: int = 16) -> str | None:
+def quote_fragment(rng: random.Random, paragraph: str, lang: str | Lang = "zh") -> str | None:
     """Pick a short, quotable clause from a novel paragraph."""
-    def whole_clauses(text: str) -> list[str]:
-        # keep a clause's own ！/？ but never cut in the middle of one
-        parts = re.findall(r"[^，。！？；…!?;,‘’“”「」]+[！？!?]*", text)
-        return [p.strip() for p in parts if 3 <= len(p.strip()) <= max_len]
+    lang = get_lang(lang)
+    shortest, longest = lang.quote_len
 
-    quoted = re.findall(r"[「“\"]([^」”\"]{2,40})[」”\"]", paragraph)
+    def whole_clauses(text: str) -> list[str]:
+        parts = re.findall(lang.clause, text)
+        return [p.strip() for p in parts if shortest <= len(p.strip()) <= longest]
+
+    quoted = re.findall(lang.quoted, paragraph)
     if quoted:
         q = rng.choice(quoted)
-        if len(q) <= max_len and not re.search(r"[‘’「」]", q):
+        if len(q) <= longest and not re.search(lang.nested, q):
             return q
         pieces = whole_clauses(q)
         if pieces:

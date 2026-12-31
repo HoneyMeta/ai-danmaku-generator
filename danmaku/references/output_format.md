@@ -18,6 +18,21 @@
 | `preview.gif` | 弹幕最密的几秒做成的动图（`--formats gif`） |
 | `report.html` | 报告：在线预览、截图、密度曲线、逐段明细、人设和意图分布 |
 
+## 弹幕的语言
+
+`prepare --lang en`（或 `ja`）选弹幕的语言，记在两个地方：
+
+- `manifest.json` 的 `lang`：这个工作目录要做什么语言。`plan` 和 `memes` 看它。`plan --lang` 会改它。
+- `plan.json` 的 `lang`：这份规划是什么语言。`assemble`、`export`、`check` 和返工包看它，所以换了语言要重新 `plan`。
+
+没有 `lang` 就是中文，以前的工作目录不用动。导出文件的格式和字段名对三种语言都一样，`persona`、`intent` 这些值也一样。不同的只有：
+
+- 截图里的文字、截图墙的标题、HTML 报告、`check` 的输出用弹幕的语言。
+- 英文弹幕的长度（`plan.json` 里的 `len`、`check` 里的长度）是单词数，中文和日文是字数。
+- ASS 里写的字体：中文是微软雅黑，英文是 Arial，日文是 Yu Gothic。播放器所在的电脑没有这个字体时，会换成别的字体。
+- 新梗分开存：中文 `memes.fresh.jsonl`，英文 `memes.fresh.en.jsonl`，日文 `memes.fresh.ja.jsonl`，工作目录和 `~/.ai-danmaku-generator/` 里都是这样。
+- 英文和日文弹幕里的 emoji 会被去掉，截图和压制用的字体画不出来。
+
 ## danmaku.jsonl 字段
 
 ```json
@@ -52,7 +67,7 @@
 
 - `no`：这一章在整部作品目录里的编号；`start` / `end`：它占的段落（漫画是页）。
 - 这一章里的第几段 = `t - start + 1`；整部作品里的第几段 = `t - start + source_start`。
-- 太长的段落会切成几段（每段最多约 400 字），所以段数可能比原文多。
+- 太长的段落会切成几段（每段最多约 400 字，`--lang en` 时约 1000 个字母），所以段数可能比原文多。
 - 漫画另有 `pages`：`page` 是这里的页码，`source_page` 是原作的页码，`source` 是图片文件名。
 
 ## 补弹幕：合并导出
@@ -90,7 +105,7 @@ python scripts/danmaku.py export "<工作目录>" --formats overlay             
 - 弹幕跟着原视频的帧走，10 帧、15 帧的视频里弹幕滚动会显得不够顺。
 - 文件大小：1080p、30 帧的 `overlay` 实测，`dense` 密度一分钟约 200 MB，`flood` 约 320 MB。`mp4` 按画质编码，可能比原视频大。
 - 编码时文件名是 `….part`，完成后才改成正式名字。失败时 `warnings` 里写着原因，其它文件照常导出。
-- 字体：用 `--font` 或环境变量 `DANMAKU_FONT` 指定的字体文件，没有指定就用截图同款的系统中文字体。ASS 文件里写的一直是微软雅黑。
+- 字体：用 `--font` 或环境变量 `DANMAKU_FONT` 指定的字体文件，没有指定就用截图同款的系统字体。ASS 文件里写的字体不受它影响：中文弹幕是微软雅黑，英文是 Arial，日文是 Yu Gothic。
 - 字的大小跟 ASS 文件一致，比截图里的小一些。在 Python 里可以用 `export(work, "mp4", ass_scale=1.3)` 调大。
 - `overlay` 在剪辑软件里放在原视频上面一层、从 0 秒开始对齐。透明通道是解码出来核对的，没有在剪映、Premiere、达芬奇里实际导入过。
 - 不能用时，`doctor` 的输出里 `mp4` 或 `overlay` 是 false，旁边写着缺什么。
